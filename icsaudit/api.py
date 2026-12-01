@@ -455,8 +455,8 @@ def _export_xlsx(cmp: Comparison) -> bytes:
         for it in g["items"]:
             wsc.append([
                 g["name"], it["id"], it["name"],
-                *[c["score"] for c in it["cells"]],
-                it["delta"], it["position"],
+                *[r["score"] for r in it["rows"]],
+                it["delta"], "并列" if it["tie"] else "有差异",
             ])
 
     ws3 = wb.create_sheet("证据链")

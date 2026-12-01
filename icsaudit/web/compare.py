@@ -1,62 +1,62 @@
-"""逐项横向对比：把"三个协议各一张表"改造成"一屏矩阵 + 可展开依据"。
+"""报告的对比视图数据。
 
-设计目标（对应使用者的两种读法）：
-  一目了然：只看色阶与极差列，就能判断哪一项拉开的差距最大；
-  可细究  ：展开任一项，三协议的依据并排对照，能读到"为什么 A 比 B 高"。
+面向读者的组织方式（而不是数据表形式）：
+  一句话结论 → 三张协议卡 → 三条关键发现 → 四维解读 → 逐项问答卡 → 改进建议
 
-关键取舍：不生成机械的"对比结论"文案。
-分数差是客观的，但"为什么差"必须由各自的判定依据说话——
-所以展开面板把三份依据并排放在一起，让读者横向读完自己得出归因，
-避免用模板话术替代论证。
+每个指标渲染成一句"判定问题"，三协议各给一行"四格评分点 + 一句话答案"。
+答案取自分档锚点，因此永远与得分一致，不会自相矛盾。
 """
 
 from __future__ import annotations
 
 from .. import config
+from . import copy as c
 from .charts import PROTOCOL_COLORS
 
 DIMS = [("A", "认证"), ("E", "加密"), ("I", "完整性"), ("L", "可审计")]
-
-# 分差小于此值时按"并列"处理，避免 0.01 的抖动被讲成"领先"
 TIE_EPS = 0.05
 
 
 def _short_name(key: str, fallback: str) -> str:
-    """矩阵里用短名（S7comm / Modbus / IEC 104），否则结论句会被全称撑爆。"""
     try:
         return config.spec_kb()["protocols"][key].get("short") or fallback
-    except (KeyError, TypeError):  # pragma: no cover - 配置缺失时退回全称
+    except (KeyError, TypeError):  # pragma: no cover
         return fallback
 
 
-def _score_class(score: int) -> str:
+def _cls(score: int) -> str:
     return f"s{max(0, min(4, int(score)))}"
 
 
-def _next_anchor(anchor: dict, score: int) -> dict | None:
-    """找出比当前分高的最近一档锚点，告诉读者"还差什么"。"""
-    levels = []
-    for k in (anchor or {}):
-        try:
-            levels.append(int(k))
-        except (TypeError, ValueError):
-            continue
-    higher = sorted(x for x in levels if x > score)
-    if not higher:
-        return None
-    lv = higher[0]
-    return {"level": lv, "text": (anchor or {}).get(str(lv), "")}
+def _row(item, proto: dict) -> dict:
+    """一行 = 一个协议在该项上的表现。
 
+    答案来源的取舍：锚点是"分档标准"，对三协议用同一套文字，会出现
+    "S7 明明 1 分、却显示 0 分那一档的描述"的情况；而 rationale / evidence
+    是逐协议写的，能说出"它到底做到了什么"。所以行内用后者，
+    锚点作为"本档判定标准"放进展开面板，供细究。
+    """
+    level_text, _ = c.answer_for(item.anchor or {}, item.score)
+    if item.basis == "sample" and item.evidence:
+        full = item.evidence[0]
+    elif item.rationale:
+        full = item.rationale
+    elif item.evidence:
+        full = item.evidence[0]
+    else:  # pragma: no cover
+        full = level_text
 
-def _cell(item, key: str, name: str, color: str) -> dict:
     return {
-        "key": key,
-        "name": name,
-        "color": color,
+        "key": proto["key"],
+        "name": proto["name"],
+        "color": proto["color"],
         "score": item.score,
-        "cls": _score_class(item.score),
+        "cls": _cls(item.score),
+        "pips": [i < item.score for i in range(4)],
+        "answer": c.short_text(full, 30),
+        "answer_full": " ".join(full.split()),
+        "level_text": level_text,
         "spec": item.spec_score,
-        "observed": item.observed_score,
         "basis": item.basis,
         "basis_label": "实测" if item.basis == "sample" else "规范",
         "conf": round(item.confidence, 2),
@@ -64,80 +64,80 @@ def _cell(item, key: str, name: str, color: str) -> dict:
         "evidence": item.evidence,
         "rationale": item.rationale,
         "anchor": item.anchor,
-        "next": _next_anchor(item.anchor, item.score),
+        "next": c.next_step(item.anchor or {}, item.score),
     }
 
 
 def build(cmp) -> dict:
-    """构造四层视图数据。"""
     order = [k for k, _ in cmp.ranking]
-    protocols = [
-        {
-            "key": k,
-            "name": _short_name(k, cmp.reports[k].display_name),
-            "full": cmp.reports[k].display_name,
-            "color": PROTOCOL_COLORS.get(k, "#334155"),
-            "total": round(cmp.reports[k].total, 2),
-        }
-        for k in order
-    ]
 
-    # 预取每协议的项，避免循环里反复扫
+    protocols = []
+    for k in order:
+        r = cmp.reports[k]
+        dims = {d.id: round(d.score, 1) for d in r.dimensions}
+        protocols.append(
+            {
+                "key": k,
+                "name": _short_name(k, r.display_name),
+                "full": r.display_name,
+                "color": PROTOCOL_COLORS.get(k, "#334155"),
+                "total": round(r.total, 2),
+                "dims": dims,
+                "frames": r.frames_total,
+                "conf": round(r.confidence, 2),
+            }
+        )
+
     by_proto = {k: {i.id: i for i in cmp.reports[k].all_items()} for k in order}
 
     groups = []
+    all_items = []
     for dim_id, dim_name in DIMS:
-        dim_reports = {k: cmp.reports[k] for k in order}
-        dim = next(
-            (d for d in dim_reports[order[0]].dimensions if d.id == dim_id), None
-        )
-        item_defs = dim.items if dim else []
+        first = cmp.reports[order[0]]
+        dim = next((d for d in first.dimensions if d.id == dim_id), None)
+        if dim is None:  # pragma: no cover
+            continue
 
         items = []
-        for it in item_defs:
-            cells = []
+        for idx, it_def in enumerate(dim.items):
+            rows = []
             for p in protocols:
-                found = by_proto[p["key"]].get(it.id)
-                if found is None:  # pragma: no cover - 数据完整时应恒存在
-                    continue
-                cells.append(_cell(found, p["key"], p["name"], p["color"]))
-
-            scores = [c["score"] for c in cells]
+                found = by_proto[p["key"]].get(it_def.id)
+                if found is not None:
+                    rows.append(_row(found, p))
+            scores = [x["score"] for x in rows]
             top, low = max(scores), min(scores)
             delta = top - low
-            leaders = [c for c in cells if c["score"] == top]
-            items.append(
-                {
-                    "id": it.id,
-                    "name": it.name,
-                    "cells": cells,
-                    "delta": delta,
-                    "max": top,
-                    "min": low,
-                    "tie": delta <= TIE_EPS,
-                    "leader_names": [c["name"] for c in leaders],
-                    "position": _position(len(leaders), len(cells)),
-                }
-            )
-
-        dim_scores = [
-            {
-                "key": p["key"],
-                "name": p["name"],
-                "color": p["color"],
-                "value": round(next(d.score for d in dim_reports[p["key"]].dimensions if d.id == dim_id), 1),
+            leaders = [x for x in rows if x["score"] == top]
+            card = {
+                "id": it_def.id,
+                "no": f"{dim_id}{idx + 1}",
+                "name": it_def.name,
+                "question": c.question_for(it_def.id, it_def.name),
+                "rows": rows,
+                "delta": delta,
+                "tie": delta <= TIE_EPS,
+                "leader_names": [x["name"] for x in leaders],
+                "max": top,
+                "min": low,
             }
-            for p in protocols
-        ]
+            items.append(card)
+            all_items.append({**card, "dim": dim_name})
+
+        dim_scores = [{"key": p["key"], "name": p["name"], "color": p["color"],
+                       "value": p["dims"][dim_id]} for p in protocols]
         vals = [d["value"] for d in dim_scores]
+        driver = max(items, key=lambda x: x["delta"]) if items else None
         groups.append(
             {
                 "id": dim_id,
                 "name": dim_name,
-                "weight": round(dim.weight, 3) if dim else 0.0,
+                "intro": c.DIM_INTRO.get(dim_id, ""),
+                "weight": round(dim.weight, 3),
                 "scores": dim_scores,
                 "delta": round(max(vals) - min(vals), 1),
-                "all_zero": max(vals) <= TIE_EPS,
+                "flat": max(vals) <= TIE_EPS,
+                "driver": driver["question"] if driver and driver["delta"] > 0 else None,
                 "items": items,
             }
         )
@@ -145,58 +145,139 @@ def build(cmp) -> dict:
     return {
         "protocols": protocols,
         "groups": groups,
-        "headline": _headline(cmp, protocols, groups),
+        "hero": _hero(protocols, groups, all_items),
+        "findings": _findings(protocols, groups, all_items),
+        "radar_notes": _dim_notes(groups),
     }
 
 
-def _position(n_leaders: int, n_total: int) -> str:
-    if n_leaders >= n_total:
-        return "并列"
-    if n_leaders >= 2:
-        return "并列领先"
-    return "单列"
-
-
-def _headline(cmp, protocols: list[dict], groups: list[dict]) -> dict:
-    """一屏结论：谁第一、领先多少、差距集中在哪、哪里没有区分度。"""
+def _hero(protocols: list[dict], groups: list[dict], items: list[dict]) -> dict:
     winner = protocols[0]
     gaps = [
         {"name": p["name"], "gap": round(winner["total"] - p["total"], 2)}
         for p in protocols[1:]
     ]
 
-    # 按维度极差排序，只保留真正拉开差距的
-    ranked = sorted(
-        (g for g in groups if g["delta"] > TIE_EPS), key=lambda g: -g["delta"]
-    )
-    split_dims = [{"name": g["name"], "delta": g["delta"]} for g in ranked]
-    flat_dims = [g["name"] for g in groups if g["all_zero"]]
+    ranked = sorted((g for g in groups if g["delta"] > TIE_EPS), key=lambda g: -g["delta"])
+    flat = [g["name"] for g in groups if g["flat"]]
 
-    # 真实样本下若 104 与 S7 差距很小，要主动点出来，避免过度解读
-    margin_note = ""
+    if gaps:
+        lead = "、".join(f"{g['name']} {g['gap']:.1f} 分" for g in gaps)
+        sentence = f"{winner['name']} 总分最高（{winner['total']:.1f} 分），领先 {lead}。"
+    else:
+        sentence = f"{winner['name']} 总分 {winner['total']:.1f} 分。"
+
+    if flat:
+        sentence += f"但{'、'.join(flat)}维度上，三协议同为 0 分，选型时无法用它们区分。"
+
+    margin = ""
     if len(protocols) >= 2:
         m = protocols[0]["total"] - protocols[1]["total"]
         if m < 3.0:
-            margin_note = f"第一名与第二名的差距仅 {m:.2f} 分，排名对权重敏感，不宜过度解读。"
+            margin = f"第一名与第二名只差 {m:.1f} 分，排名对权重敏感，不宜过度解读。"
 
-    parts = [f"{winner['name']} 以 {winner['total']:.2f} 分居首"]
-    if gaps:
-        parts.append("领先 " + "、".join(f"{g['name']} {g['gap']:.2f} 分" for g in gaps))
-    sentence = "，".join(parts) + "。"
-
-    if split_dims:
-        sentence += "差距集中在 " + "、".join(
-            f"{d['name']}（{d['delta']} 分）" for d in split_dims
-        ) + "。"
-    if flat_dims:
-        sentence += "而 " + "、".join(flat_dims) + " 三协议同为 0 分，不构成区分度。"
+    # 给每张卡配一句定位
+    for p in protocols:
+        dims = p["dims"]
+        nonzero = {k: v for k, v in dims.items() if v > 0}
+        best = max(nonzero, key=nonzero.get) if nonzero else None
+        zero = [c.DIM_NOUN[k] for k, v in dims.items() if v <= TIE_EPS]
+        if best:
+            p["tagline"] = (
+                f"{c.DIM_NOUN[best]}相对最好（{dims[best]:.1f}）"
+                + (f"，{'、'.join(zero)}为 0" if zero else "")
+            )
+        else:
+            p["tagline"] = "四维全部为 0"
 
     return {
         "winner": winner,
         "gaps": gaps,
         "sentence": sentence,
-        "split_dims": split_dims,
-        "flat_dims": flat_dims,
-        "margin_note": margin_note,
-        "robust": cmp.robustness,
+        "margin_note": margin,
+        "split_dims": [{"name": g["name"], "delta": g["delta"]} for g in ranked],
+        "flat_dims": flat,
     }
+
+
+def _findings(protocols: list[dict], groups: list[dict], items: list[dict]) -> list[dict]:
+    """三条关键发现，全部由数据生成，不含主观评价。"""
+    out = []
+
+    winner = protocols[0]
+    if len(protocols) > 1:
+        second = protocols[1]
+        gap = winner["total"] - second["total"]
+        out.append({
+            "kind": "rank",
+            "title": "排名",
+            "text": f"{winner['name']} 以 {winner['total']:.1f} 分居首，比 {second['name']} 高 {gap:.1f} 分。",
+        })
+    else:  # pragma: no cover
+        out.append({"kind": "rank", "title": "排名", "text": f"仅 {winner['name']} 参与。"})
+
+    flat = [g for g in groups if g["flat"]]
+    if flat:
+        names = "、".join(g["name"] for g in flat)
+        span = "这三个维度" if len(flat) >= 3 else (
+            "这两个维度" if len(flat) == 2 else "这个维度"
+        )
+        out.append({
+            "kind": "flat",
+            "title": "共同缺口",
+            "text": (
+                f"{names}维度三协议全部为 0 分——{span}无法用于协议间选型，"
+                "只能靠部署层的补偿措施。"
+            ),
+        })
+    else:
+        out.append({
+            "kind": "flat",
+            "title": "区分度",
+            "text": "四个维度均有差异，评分对选型具有区分意义。",
+        })
+
+    if items:
+        widest = max(items, key=lambda x: x["delta"])
+        if widest["delta"] > 0:
+            out.append({
+                "kind": "gap",
+                "title": "差距最大的一项",
+                "text": (
+                    f"「{widest['question']}」——{widest['leader_names'][0]} 得 {widest['max']} 分，"
+                    f"最低 {widest['min']} 分，相差 {widest['delta']} 分。"
+                ),
+            })
+        else:
+            out.append({
+                "kind": "gap",
+                "title": "差距最大的一项",
+                "text": "12 项指标中三协议完全一致，无单项拉开差距。",
+            })
+
+    return out
+
+
+def _dim_notes(groups: list[dict]) -> list[dict]:
+    """维度解读：分值 + 是谁拉开的差距。"""
+    out = []
+    for g in groups:
+        vals = " / ".join(f"{s['value']:.1f}" for s in g["scores"])
+        if g["flat"]:
+            note = "三协议同为 0 分，不构成区分度。"
+        elif g["driver"]:
+            note = f"极差 {g['delta']} 分，差距主要来自「{g['driver']}」。"
+        else:  # pragma: no cover
+            note = f"极差 {g['delta']} 分。"
+        out.append(
+            {
+                "id": g["id"],
+                "name": g["name"],
+                "intro": g["intro"],
+                "values": vals,
+                "scores": g["scores"],
+                "note": note,
+                "flat": g["flat"],
+            }
+        )
+    return out

@@ -5,7 +5,7 @@
 <div class="card tight no-print" style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap">
   <div>
     <strong>评测报告</strong>
-    <span class="muted small" style="margin-left:10px">{{ v.generated_at }} · 报告号 {{ rid }}</span>
+    <span class="muted small" style="margin-left:10px">{{ v.generated_at }} · 编号 {{ rid }}</span>
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap">
     <a class="btn sm ghost" href="/api/v1/reports/{{ rid }}/export?fmt=html">导出 HTML</a>
@@ -15,26 +15,50 @@
   </div>
 </div>
 
-{# ── L0 结论条：一屏看完 ───────────────────────────────────────── #}
-<div class="headline">
-  <div class="kick">排名第一</div>
-  <div class="who">{{ v.matrix.headline.winner.name }}
-    <span class="num">{{ v.matrix.headline.winner.total }}</span> 分
+{# ── 结论区：一句话 + 三张协议卡 ─────────────────────────────── #}
+<div class="hero">
+  <p class="hero-line">{{ v.matrix.hero.sentence }}</p>
+  {% if v.matrix.hero.margin_note %}<p class="hero-note">{{ v.matrix.hero.margin_note }}</p>{% endif %}
+
+  <div class="protos">
+    {% for p in v.matrix.protocols %}
+    <div class="pcard">
+      <div class="pc-top">
+        <span class="pc-rank">{{ loop.index }}</span>
+        <span class="pc-name">{{ p.name }}</span>
+      </div>
+      <div class="pc-total">{{ p.total }}<small>分</small></div>
+      <div class="pc-tag">{{ p.tagline }}</div>
+      {% for d in ['A', 'E', 'I', 'L'] %}
+      <div class="pc-dim">
+        <span>{{ {'A':'认证','E':'加密','I':'完整性','L':'可审计'}[d] }}</span>
+        <span class="bar"><i style="width:{{ p.dims[d] }}%;background:{{ p.color }}"></i></span>
+        <span class="v">{{ p.dims[d] }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% endfor %}
   </div>
-  <p>{{ v.matrix.headline.sentence }}</p>
-  {% if v.matrix.headline.margin_note %}<p class="note">{{ v.matrix.headline.margin_note }}</p>{% endif %}
-  <p class="small" style="color:#bfdbfe;margin-top:10px">
+</div>
+
+{# ── 关键发现 ───────────────────────────────────────────────── #}
+<div class="card">
+  <h2>三条关键发现</h2>
+  {% for f in v.matrix.findings %}
+  <div class="finding"><span class="fk">{{ f.title }}</span><span>{{ f.text }}</span></div>
+  {% endfor %}
+  <p class="muted small" style="margin:12px 0 0">
+    样本：{{ v.sample_files|join('、') }}　｜　
     权重 ±{{ (v.robustness.perturb_pct * 100)|round|int }}% 扰动 {{ v.robustness.runs }} 次，
     排名不变率 {{ (v.robustness.identical_rate * 100)|round(1) }}%，Kendall τ = {{ v.robustness.mean_kendall_tau }}
-    {% if v.sample_files %}　｜　样本：{{ v.sample_files|join('、') }}{% endif %}
   </p>
 </div>
 
-{# ── L1 四维对比 ─────────────────────────────────────────────── #}
+{# ── 四维解读 ───────────────────────────────────────────────── #}
 <div class="row">
   <div class="col card">
-    <h2>四维能力形态</h2>
-    <svg viewBox="0 0 {{ v.radar.size }} {{ v.radar.size }}" width="100%" style="max-width:380px;display:block;margin:0 auto">
+    <h2>能力形态</h2>
+    <svg viewBox="0 0 {{ v.radar.size }} {{ v.radar.size }}" width="100%" style="max-width:360px;display:block;margin:0 auto">
       {% for g in v.radar.rings %}
       <polygon points="{{ g.points }}" fill="none" stroke="#eef2f7" stroke-width="1"/>
       {% endfor %}
@@ -46,7 +70,7 @@
       <polygon points="{{ p.points }}" fill="{{ p.color }}" fill-opacity="0.10" stroke="{{ p.color }}" stroke-width="2" stroke-linejoin="round"/>
       {% endfor %}
     </svg>
-    <div style="display:flex;justify-content:center;gap:16px;margin-top:6px;flex-wrap:wrap">
+    <div style="display:flex;justify-content:center;gap:16px;margin-top:4px;flex-wrap:wrap">
       {% for p in v.radar.polys %}
       <span class="small"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:{{ p.color }};margin-right:5px"></span>{{ p.name }}</span>
       {% endfor %}
@@ -54,110 +78,114 @@
   </div>
 
   <div class="col card">
-    <h2>各维度得分与极差</h2>
-    {% for d in v.dim_bars %}
-      <div style="margin-bottom:13px">
-        <div class="small" style="margin-bottom:4px;display:flex;align-items:center;gap:8px">
-          <strong>{{ d.name }}</strong>
-          <span class="muted">权重 {{ d.weight }}</span>
-          {% if d.flat %}
-            <span class="tag f" style="margin-left:auto">三协议同为 0</span>
-          {% else %}
-            <span class="tag f" style="margin-left:auto">极差 {{ d.delta }}</span>
-          {% endif %}
-        </div>
-        {% for row in d.rows %}
-        <div class="metric">
-          <span class="lb" title="{{ row.name }}">{{ row.name }}</span>
-          <span class="bar" style="flex:1"><i style="width:{{ row.pct }}%;background:{{ row.color }}"></i></span>
-          <span class="vl num">{{ row.value }}</span>
+    <h2>四个维度分别在问什么</h2>
+    {% for d in v.matrix.radar_notes %}
+    <div class="dn">
+      <div class="dn-h">
+        <strong>{{ d.name }}</strong>
+        <span class="val">{{ d.values }}</span>
+      </div>
+      <p class="small muted">{{ d.intro }}</p>
+      <p class="small" style="color:#334155">{{ d.note }}</p>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+{# ── 逐项对比：一句问题 + 四格评分 + 一句话答案 ──────────────── #}
+<div class="card">
+  <h2>逐项对比（12 项）</h2>
+  <p class="muted small" style="margin:-6px 0 4px">
+    每项先给一句“这一项在问什么”，再列三协议的得分与结论。
+    四格评分点代表 0–4 分，浅蓝底一行是该轮得分最高者；展开可看原始判定依据。
+  </p>
+
+  {% for g in v.matrix.groups %}
+  <section class="dim-block">
+    <div class="dim-block-head">
+      <h3>{{ g.name }}<span class="w">权重 {{ g.weight }}</span></h3>
+      <p class="intro">{{ g.intro }}</p>
+      <div class="dim-vals">
+        {% for s in g.scores %}
+        <span class="dv"><i style="background:{{ s.color }}"></i>{{ s.name }} {{ s.value }}</span>
+        {% endfor %}
+        <span class="dim-note">
+          {% if g.flat %}三协议同为 0，无区分度{% else %}极差 {{ g.delta }} 分{% endif %}
+        </span>
+      </div>
+    </div>
+
+    {% for it in g['items'] %}
+    <div class="q">
+      <div class="q-head">
+        <span class="q-no">{{ it.no }}</span>
+        <span class="q-text">{{ it.question }}</span>
+        <span class="q-gap">{% if it.tie %}三者相同{% else %}差 {{ it.delta }} 分{% endif %}</span>
+      </div>
+
+      <div class="q-rows">
+        {% for r in it.rows %}
+        <div class="q-row{% if r.score == it.max and not it.tie %} lead{% endif %}">
+          <span class="q-proto"><i style="background:{{ r.color }}"></i>{{ r.name }}</span>
+          <span class="pips">
+            {% for on in r.pips %}
+            <span class="pip"{% if on %} style="background:{{ r.color }}"{% endif %}></span>
+            {% endfor %}
+          </span>
+          <span class="q-score {{ r.cls }}">{{ r.score }}/4</span>
+          <span class="q-ans" title="{{ r.answer_full }}">{{ r.answer }}</span>
         </div>
         {% endfor %}
       </div>
-    {% endfor %}
-  </div>
-</div>
 
-{# ── L2 逐项对比矩阵 ─────────────────────────────────────────── #}
-<div class="card">
-  <h2>逐项对比（12 项 × 3 协议）</h2>
-  <p class="muted small" style="margin:-6px 0 14px">
-    色块越深得分越高，蓝框标出该项的最高分。<strong>点任意一行</strong>展开三协议的判定依据并排对照——
-    想追问"为什么 A 比 B 高"时，读的就是这一栏。
-  </p>
+      <details>
+        <summary>看判定依据</summary>
+        <div class="cmp-detail">
+          {% for r in it.rows %}
+          <div class="dcol">
+            <div class="dhead">
+              <i style="background:{{ r.color }}"></i>{{ r.name }}
+              <b class="{{ r.cls }}">{{ r.score }}</b>
+            </div>
+            <div class="dmeta">
+              依据 <span class="tag {{ 's' if r.basis == 'sample' else 'f' }}">{{ r.basis_label }}</span>
+              · 规范 {{ r.spec }}
+              · 置信 {% if r.low_conf %}<span class="tag low">{{ r.conf }}</span>{% else %}{{ r.conf }}{% endif %}
+            </div>
 
-  <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:#64748b;margin-bottom:10px">
-    低
-    <span class="cell s0" style="width:26px;padding:1px 0">0</span>
-    <span class="cell s1" style="width:26px;padding:1px 0">1</span>
-    <span class="cell s2" style="width:26px;padding:1px 0">2</span>
-    <span class="cell s3" style="width:26px;padding:1px 0">3</span>
-    <span class="cell s4" style="width:26px;padding:1px 0">4</span>
-    高
-  </div>
+            <h5>判定证据</h5>
+            <ul>{% for e in r.evidence %}<li>{{ e }}</li>{% endfor %}</ul>
 
-  {% for g in v.matrix.groups %}
-  <div class="dim-head">
-    <span class="dim-name">{{ g.name }}</span>
-    <span class="dim-w">{{ g.id }} · 权重 {{ g.weight }}</span>
-    {% for s in g.scores %}
-      <span class="dv" title="{{ s.name }}">{{ s.value }}</span>
-    {% endfor %}
-    <span class="dim-delta">
-      {% if g.all_zero %}三协议同为 0，无区分度{% else %}维度极差 {{ g.delta }}{% endif %}
-    </span>
-  </div>
+            {% if r.level_text %}
+            <h5>本档判定标准</h5>
+            <p class="muted">{{ r.level_text }}</p>
+            {% endif %}
 
-  {% for it in g['items'] %}
-  <details class="cmp">
-    <summary>
-      <span class="cmp-id">{{ it.id }}</span>
-      <span class="cmp-name">{{ it.name }}</span>
-      {% for c in it.cells %}
-        <span class="cell {{ c.cls }}{% if c.score == it.max and not it.tie %} lead{% endif %}">{{ c.score }}</span>
-      {% endfor %}
-      <span class="cmp-delta">{% if it.tie %}并列{% else %}差 {{ it.delta }}{% endif %}</span>
-    </summary>
+            {% if r.basis == 'spec' %}
+            <h5>规范依据</h5>
+            <p>{{ r.rationale }}</p>
+            {% endif %}
 
-    <div class="cmp-detail">
-      {% for c in it.cells %}
-      <div class="dcol">
-        <div class="dhead">
-          <i style="background:{{ c.color }}"></i>{{ c.name }}
-          <b class="{{ c.cls }}">{{ c.score }}</b>
+            {% if r.next %}
+            <h5>再进一步要满足</h5>
+            <p class="muted">{{ r.next.text }}</p>
+            {% endif %}
+          </div>
+          {% endfor %}
         </div>
-        <div class="dmeta">
-          依据 <span class="tag {{ 's' if c.basis == 'sample' else 'f' }}">{{ c.basis_label }}</span>
-          · 规范 {{ c.spec }}
-          · 置信 {% if c.low_conf %}<span class="tag low">{{ c.conf }}</span>{% else %}{{ c.conf }}{% endif %}
-        </div>
-
-        <h5>判定证据</h5>
-        <ul>{% for e in c.evidence %}<li>{{ e }}</li>{% endfor %}</ul>
-
-        {% if c.basis == 'spec' %}
-        <h5>规范依据</h5>
-        <p>{{ c.rationale }}</p>
-        {% endif %}
-
-        <h5>评分锚点</h5>
-        <ul>{% for k, txt in c.anchor.items() %}<li><b>{{ k }}</b> {{ txt }}</li>{% endfor %}</ul>
-
-        {% if c.next %}
-        <h5>要拿 {{ c.next.level }} 分，还差</h5>
-        <p class="muted">{{ c.next.text }}</p>
-        {% endif %}
-      </div>
-      {% endfor %}
+      </details>
     </div>
-  </details>
-  {% endfor %}
+    {% endfor %}
+  </section>
   {% endfor %}
 </div>
 
-{# ── L3 单协议明细与补偿 ─────────────────────────────────────── #}
+{# ── 改进建议 ───────────────────────────────────────────────── #}
 <div class="card">
-  <h2>补偿措施与回算</h2>
+  <h2>怎么补：补偿措施与回算</h2>
+  <p class="muted small" style="margin:-6px 0 10px">
+    协议原生能力改不了，但部署层可以补。下表是“加了这条措施，总分能到多少”。
+  </p>
 
   {% for p in v.protocols %}
   <details {% if loop.first %}open{% endif %} style="margin:10px 0">
@@ -207,15 +235,17 @@
 </div>
 
 <div class="card tight">
-  <h2 style="margin-bottom:10px">方法与局限</h2>
+  <h2 style="margin-bottom:10px">怎么算的，以及局限</h2>
+  <p class="muted small" style="margin:0 0 8px">
+    每项 0–4 分；维度分 = 25 × 三项均值；综合分 = Σ 权重 × 维度分。
+    权重由 AHP 判断矩阵求得（认证 {{ v.weights.A }} / 加密 {{ v.weights.E }} /
+    完整性 {{ v.weights.I }} / 可审计 {{ v.weights.L }}，CR = {{ v.ahp.cr }}，通过一致性检验）。
+  </p>
   <p class="muted small" style="margin:0">
-    维度分 = 25 × 三项均值，综合分 = Σ 权重 × 维度分，权重由 AHP 判断矩阵求得
-    （认证 {{ v.weights.A }} / 加密 {{ v.weights.E }} / 完整性 {{ v.weights.I }} / 可审计 {{ v.weights.L }}，
-    CR = {{ v.ahp.cr }}，通过一致性检验）。
     「依据」标记区分数据来源：<span class="tag s">实测</span> 由样本算出，
     <span class="tag f">规范</span> 由协议规范判定。
-    局限：样本为结构忠实的合成流量，未与真实设备抓包交叉验证；采用被动分析，
-    阻抗重放依据序号连续性与确认行为静态推断。
+    局限：合成样本结构与真实一致但非真实设备抓包；被动分析，不做主动探测；
+    未做 TCP 流重组，部分大块下载的报文无法独立解析（真实样本实测 44%–100%）。
   </p>
 </div>
 
