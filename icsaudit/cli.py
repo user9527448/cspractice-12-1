@@ -1,0 +1,171 @@
+"""命令行入口。
+
+CLI 与 Web 共用同一内核——这是 P3 的"可调用接口"要求，也是 Docker 起不来时的保命通道。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import __version__, config
+from .core import analyze, scoring
+from .core.model import Comparison
+
+
+def _fmt_table(rows: list[list[str]], header: list[str]) -> str:
+    widths = [len(h) for h in header]
+    for r in rows:
+        for i, c in enumerate(r):
+            widths[i] = max(widths[i], len(str(c)))
+    line = "  ".join(h.ljust(widths[i]) for i, h in enumerate(header))
+    sep = "  ".join("-" * widths[i] for i in range(len(header)))
+    body = "\n".join(
+        "  ".join(str(c).ljust(widths[i]) for i, c in enumerate(r)) for r in rows
+    )
+    return f"{line}\n{sep}\n{body}"
+
+
+def _render(cmp: Comparison) -> str:
+    out: list[str] = []
+    out.append(f"工控协议安全性测评报告  v{__version__}")
+    out.append(f"生成时间：{cmp.generated_at}")
+    if cmp.sample_files:
+        out.append(f"样本：{', '.join(cmp.sample_files)}")
+    out.append("")
+
+    w = cmp.weights
+    out.append(f"权重（AHP，CR={cmp.ahp_meta['cr']:.4f}，"
+               f"{'通过' if cmp.ahp_meta['consistent'] else '未通过'}一致性检验）："
+               f"认证 {w['A']:.3f} / 加密 {w['E']:.3f} / "
+               f"完整性 {w['I']:.3f} / 可审计 {w['L']:.3f}")
+    out.append("")
+
+    rows = []
+    for rank, (key, total) in enumerate(cmp.ranking, 1):
+        r = cmp.reports[key]
+        d = {x.id: x.score for x in r.dimensions}
+        rows.append([
+            str(rank), r.display_name,
+            f"{d['A']:.1f}", f"{d['E']:.1f}", f"{d['I']:.1f}", f"{d['L']:.1f}",
+            f"{total:.2f}", f"{r.confidence:.2f}", f"{r.frames_total}",
+        ])
+    out.append(_fmt_table(rows, ["#", "协议", "认证", "加密", "完整性", "可审计", "总分", "置信度", "样本帧"]))
+    out.append("")
+
+    rb = cmp.robustness
+    out.append(f"排名稳健性：权重±{rb['perturb_pct']:.0%} 扰动 {rb['runs']} 次，"
+               f"排名不变率 {rb['identical_rate']:.1%}，平均 Kendall τ = {rb['mean_kendall_tau']:.3f}")
+    out.append(f"纯规范基线排名：{' > '.join(cmp.reports[k].display_name for k, _ in cmp.spec_ranking)}")
+    out.append("")
+
+    for key, _ in cmp.ranking:
+        r = cmp.reports[key]
+        out.append(f"── {r.display_name}（{r.total:.2f} 分，规范基线 {r.spec_total:.2f}）")
+        detail = []
+        for dim in r.dimensions:
+            for item in dim.items:
+                mark = "实测" if item.basis == "sample" else "规范"
+                detail.append([
+                    item.id, item.name, str(item.score), f"{item.spec_score}",
+                    mark, f"{item.confidence:.2f}", item.evidence[0][:46] if item.evidence else "",
+                ])
+        out.append(_fmt_table(detail, ["项", "指标", "得分", "规范", "依据", "置信", "证据摘要"]))
+        out.append("")
+    return "\n".join(out)
+
+
+def cmd_analyze(args) -> int:
+    try:
+        cmp = analyze.analyze_paths(args.paths)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[错误] {exc}", file=sys.stderr)
+        return 2
+
+    text = _render(cmp)
+    print(text)
+
+    if args.out:
+        outdir = Path(args.out)
+        outdir.mkdir(parents=True, exist_ok=True)
+        (outdir / "report.json").write_text(
+            json.dumps(cmp.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        (outdir / "report.txt").write_text(text, encoding="utf-8")
+        print(f"\n已写入：{outdir / 'report.json'}、{outdir / 'report.txt'}")
+    if args.json:
+        print(json.dumps(cmp.to_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_frame(args) -> int:
+    hexstr = " ".join(args.hex)
+    try:
+        res = analyze.parse_single(hexstr)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[错误] {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_rubric(args) -> int:
+    cfg = config.rubric()
+    ahp = scoring.ahp_weights()
+    print(f"指标体系：{cfg['meta']['name']}（{cfg['meta']['dimensions']} 维 "
+          f"{cfg['meta']['items']} 项）")
+    for dim in cfg["dimensions"]:
+        print(f"\n【{dim['id']} {dim['name']}】权重 {ahp.weights[dim['id']]:.3f}")
+        for item in dim["items"]:
+            mode = "可实测" if item.get("observable") else "仅规范"
+            print(f"  {item['id']:<3} {item['name']:<16} [{mode}]")
+            for k, v in (item.get("anchor") or {}).items():
+                print(f"       {k} 分：{v}")
+    return 0
+
+
+def cmd_serve(args) -> int:
+    import uvicorn
+
+    port = args.port or config.app_port()
+    print(f"启动 Web 服务：http://127.0.0.1:{port}")
+    uvicorn.run("icsaudit.api:app", host=args.host, port=port, log_level=args.log_level)
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="icsaudit", description="工控协议安全性测评工具")
+    p.add_argument("--version", action="version", version=f"icsaudit {__version__}")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    a = sub.add_parser("analyze", help="对 pcap/pcapng/csv/hex 样本评分并排名")
+    a.add_argument("paths", nargs="+", help="样本文件")
+    a.add_argument("-o", "--out", help="输出目录（写 report.json / report.txt）")
+    a.add_argument("--json", action="store_true", help="同时打印完整 JSON")
+    a.set_defaults(func=cmd_analyze)
+
+    f = sub.add_parser("frame", help="单帧十六进制速判")
+    f.add_argument("hex", nargs="+", help="十六进制报文，可空格分隔")
+    f.set_defaults(func=cmd_frame)
+
+    r = sub.add_parser("rubric", help="打印 12 项指标全表")
+    r.set_defaults(func=cmd_rubric)
+
+    s = sub.add_parser("serve", help="启动 Web 服务")
+    s.add_argument("--host", default="0.0.0.0")
+    s.add_argument("--port", type=int, default=None)
+    s.add_argument("--log-level", default="info")
+    s.set_defaults(func=cmd_serve)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())
