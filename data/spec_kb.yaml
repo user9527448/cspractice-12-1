@@ -1,0 +1,287 @@
+version: "1.0"
+
+policy:
+  scope: "protocol-layer"
+  scope_note: >
+    只评"协议规范原生提供的安全能力"。厂商实现扩展（如西门子 S7-1500 的访问级别、
+    IEC 62351 系列、Modbus Security）不计入原生分，统一在补偿措施中回算增益。
+  scale: "0-4"
+  scale_note: >
+    0 无能力 / 1 极弱（有形式无实质，可离线绕过）/ 2 弱（覆盖局部或可被绕）
+    / 3 中（有效但需外部配合）/ 4 强（端到端完备）
+  review: >
+    标注 verify: true 的条目表示"依据记忆与二手资料给出，尚未逐条比对规范原文"，
+    须在第三阶段用规范原文复核；复核结论记入《人工纠错报告》。
+
+protocols:
+
+  modbus:
+    display_name: "Modbus/TCP"
+    short: "Modbus"
+    ports: [502]
+    references:
+      - "MODBUS Application Protocol Specification V1.1b3 (2012)"
+      - "MODBUS Messaging on TCP/IP Implementation Guide V1.0b (2006)"
+    items:
+      A1:
+        score: 0
+        rationale: >
+          规范未定义任何认证字段、认证报文或会话身份。MBAP 头只有事务标识、
+          协议标识、长度、单元标识四项，均与身份无关。任何能连到 502 端口的主机
+          都可直接下发任意功能码。
+        source: "MODBUS-APP 第 4/5 章；MODBUS-TCP 第 4 章"
+        verify: false
+      A2:
+        score: 0
+        rationale: "无认证机制，自然不存在凭据强度与抗重放问题；报文可原样重放。"
+        source: "同上"
+        verify: false
+      A3:
+        score: 0
+        rationale: >
+          写线圈（FC5/FC15）、写寄存器（FC6/FC16）等全部写操作均无鉴权前置，
+          受保护比例为 0。
+        source: "MODBUS-APP 第 6 章功能码定义"
+        verify: false
+      E1:
+        score: 0
+        rationale: >
+          规范未定义任何加密或传输层安全机制，业务数据明文承载于 TCP。
+          （注：2018 年发布的 Modbus Security 协议另立 802 端口并使用 TLS，
+          属安全扩展，不计入原生能力，见补偿措施。）
+        source: "MODBUS-TCP 第 4 章"
+        verify: false
+      E2:
+        score: 0
+        rationale: "原生部署无任何加密，加密报文占比为 0。"
+        source: "同上"
+        verify: false
+      E3:
+        score: 0
+        rationale: "无密钥、无证书、无轮换概念。"
+        source: "规范全文未涉及"
+        verify: false
+      I1:
+        score: 1
+        rationale: >
+          协议层无 CRC/MAC/签名字段。完整性仅依赖 TCP 校验和与以太网 FCS，
+          属传输层能力，攻击者在应用层构造的合法 TCP 段无法被识别为篡改。
+        source: "MODBUS-TCP 第 4 章（MBAP 无校验字段）"
+        verify: false
+      I2:
+        score: 1
+        rationale: >
+          MBAP 存在 2 字节事务标识（Transaction Identifier），但其语义是
+          "请求-响应配对"，规范未要求服务端校验其单调性或唯一性，
+          也无法阻止跨会话重放。因此仅给予"有标识但不校验"的 1 分。
+        source: "MODBUS-TCP 第 4 章 MBAP 定义"
+        verify: false
+      I3:
+        score: 1
+        rationale: >
+          MBAP 头（含单元标识、长度）不被任何校验字段覆盖，仅 PDU 载荷在
+          传输层得到保护，完整性覆盖范围限于"载荷"。
+        source: "同上"
+        verify: false
+      L1:
+        score: 0
+        rationale: "无任何操作主体标识，审计最多定位到源 IP 与单元标识，无法区分人。"
+        source: "MODBUS-APP 第 4 章"
+        verify: false
+      L2:
+        score: 2
+        rationale: >
+          功能码与寄存器地址可解析，响应侧有异常码（Exception Code）可表达失败原因，
+          但缺少"传送原因""对象语义"等因果分类，且线圈/寄存器地址本身无业务语义。
+        source: "MODBUS-APP 第 7 章异常码"
+        verify: false
+      L3:
+        score: 1
+        rationale: >
+          仅事务标识可用于配对，无时间戳、无会话状态、无连续序号，
+          难以支撑跨设备的事件关联与取证。
+        source: "同上"
+        verify: false
+
+  s7comm:
+    display_name: "S7comm (ISO-TSAP / RFC1006)"
+    short: "S7comm"
+    ports: [102]
+    references:
+      - "RFC 1006 (ISO transport on top of TCP)"
+      - "ISO 8073 COTP"
+      - "S7 communication 协议公开逆向资料（Wireshark s7comm dissector 字段定义）"
+    items:
+      A1:
+        score: 1
+        rationale: >
+          协议本身不定义认证报文，但 S7 报文承载"访问级别/保护级别"的语义，
+          设备可对读、写、下载、启停等功能返回拒绝（如错误类 0x81、
+          "功能不可用/访问被拒"）。属"有拒绝语义、无独立认证机制"，
+          按锚点只能给 1 分。真正的口令校验发生在设备实现层，不属协议层。
+        source: "S7 报文头 ROSCTR 与 Error Class/Code 字段定义"
+        verify: true
+      A2:
+        score: 0
+        rationale: >
+          协议不携带任何凭据，既无口令字段也无挑战-应答与 nonce，
+          因此不存在"凭据强度"可言；设备侧的保护级别是本地配置，
+          不对应任何报文级绑定，故按锚点"无凭据"计 0。
+        source: "同上"
+        verify: true
+      A3:
+        score: 0
+        rationale: >
+          写 DB、下载程序、STOP CPU 等功能在协议层均无鉴权前置，
+          受保护比例为 0。
+        source: "S7 功能码 0x04/0x05/0x1A/0x1B/0xF0"
+        verify: true
+      E1:
+        score: 0
+        rationale: >
+          规范无语义加密。S7-1500 后期的"安全通信"与 OPC UA 通道属产品特性，
+          不计入原生能力。
+        source: "—"
+        verify: true
+      E2:
+        score: 0
+        rationale: "原生部署明文，加密报文占比 0。"
+        source: "—"
+        verify: false
+      E3:
+        score: 0
+        rationale: "协议层无证书、无密钥协商。"
+        source: "—"
+        verify: false
+      I1:
+        score: 1
+        rationale: >
+          无 MAC/签名。仅依赖 TCP 校验和。TPKT/COTP 的长度字段只防截断，
+          不防篡改。
+        source: "RFC 1006 TPKT 头定义"
+        verify: false
+      I2:
+        score: 1
+        rationale: >
+          S7 头有 2 字节 PDU Reference，作用与 Modbus 事务标识相同——用于
+          请求响应配对，非防重放；COTP 无序号校验机制。
+        source: "S7 报文头 PDU Reference 字段"
+        verify: false
+      I3:
+        score: 2
+        rationale: >
+          TPKT（长度）+ COTP（PDU 类型/参数）+ S7（PDU 类型/长度/错误码）三层头部
+          结构固定且长度字段可交叉校验，头部异常的报文相对易被识别，
+          覆盖范围达到"头+载荷"的前置条件，但无密码学校验，故止于 2 分。
+        source: "RFC 1006 + ISO 8073 + S7 报文头"
+        verify: true
+      L1:
+        score: 0
+        rationale: "无操作主体标识，仅能定位到 IP 与 COTP 连接。"
+        source: "—"
+        verify: false
+      L2:
+        score: 2
+        rationale: >
+          PDU 类型（Job/Ack/Ack-Data/Userdata）、功能码、Error Class/Code、
+          以及 item 级返回码可解析，结构化程度高于 Modbus，但缺少
+          "传送原因""对象地址语义"这类因果字段。
+        source: "S7 报文头与参数区定义"
+        verify: true
+      L3:
+        score: 2
+        rationale: >
+          PDU Reference 提供报文级配对，COTP 连接提供会话边界，
+          但无时间戳字段，无法支撑精确时序取证。
+        source: "同上"
+        verify: false
+
+  iec104:
+    display_name: "IEC 60870-5-104"
+    short: "IEC 104"
+    ports: [2404]
+    references:
+      - "IEC 60870-5-104:2006 (Telecontrol equipment and systems, Part 5-104)"
+      - "IEC 60870-5-101 配套标准（ASDU 定义来源）"
+      - "IEC 62351-3 / -5（安全扩展，不计入原生能力）"
+    items:
+      A1:
+        score: 0
+        rationale: >
+          协议层无认证。STARTDT/STOPDT 建立的是"传输会话"而非"身份会话"，
+          任何主机均可置位启动数据传输并下发遥控。62351-5 的 SAv5 属安全扩展。
+        source: "IEC 60870-5-104 第 5 章 APCI 控制域定义"
+        verify: false
+      A2:
+        score: 0
+        rationale: "无凭据、无挑战应答，遥控报文可原样重放触发分合闸。"
+        source: "同上"
+        verify: false
+      A3:
+        score: 0
+        rationale: >
+          遥控/设定值（C_SC_NA_1、C_DC_NA_1、C_SE_*）等控制方向报文无鉴权前置，
+          受保护比例 0。
+        source: "IEC 60870-5-101 ASDU 类型标识"
+        verify: false
+      E1:
+        score: 0
+        rationale: >
+          原生无加密。IEC 62351-3 定义的 TLS 通道属安全扩展，需双方支持，
+          不计入原生能力。
+        source: "IEC 62351-3（扩展）"
+        verify: false
+      E2:
+        score: 0
+        rationale: "原生部署明文，加密报文占比 0。"
+        source: "—"
+        verify: false
+      E3:
+        score: 0
+        rationale: "原生无密钥与证书体系。"
+        source: "—"
+        verify: false
+      I1:
+        score: 1
+        rationale: >
+          APCI 有 1 字节 APDU 长度字段，但仅用于分帧，不构成完整性校验；
+          无 CRC/MAC/签名，完整性依赖 TCP 校验和。
+        source: "IEC 60870-5-104 第 5 章 APCI 结构"
+        verify: false
+      I2:
+        score: 2
+        rationale: >
+          I 格式 APDU 携带 15 位发送序号 N(S) 与接收序号 N(R)（模 32768），
+          接收方需按序确认，S 格式帧专用于确认。这是三协议中唯一具备
+          "序号被规范要求校验"的机制，可检出乱序与部分重放。
+          但序号宽度仅 15 位且可被合法地绕回，故止于 2 分。
+        source: "IEC 60870-5-104 第 5.3 节 控制域与序号"
+        verify: false
+      I3:
+        score: 2
+        rationale: >
+          APCI 控制域（含序号）参与端到端确认，故头部处于"受校验"状态，
+          覆盖范围为头+载荷的序号层面，但无密码学保护。
+        source: "同上"
+        verify: false
+      L1:
+        score: 0
+        rationale: "无操作主体标识，仅公共地址（Common Address）可定位到站，不能定位到人。"
+        source: "IEC 60870-5-101 ASDU 头"
+        verify: false
+      L2:
+        score: 3
+        rationale: >
+          ASDU 具备四元组：类型标识（Type ID）+ 传送原因（COT）+ 公共地址
+          （CA）+ 信息对象地址（IOA），因果关系明确，是三协议中结构化程度最高的。
+          缺"操作主体"一项，故不给 4 分。
+        source: "IEC 60870-5-101 第 7 章 ASDU 结构"
+        verify: false
+      L3:
+        score: 3
+        rationale: >
+          具备连续序号（N(S)/N(R)）+ 会话状态（STARTDT/STOPDT/TESTFR）
+          + 可选时标 CP56Time2a，三项齐备，可支撑时序取证与 IDS 关联。
+          不给 4 分是因为时标为按类型可选，并非所有 ASDU 都带。
+        source: "IEC 60870-5-101 CP56Time2a 定义"
+        verify: false

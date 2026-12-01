@@ -1,0 +1,122 @@
+version: "1.0"
+
+note: >
+  补偿措施库。每条措施声明"作用到哪些指标项、补偿后该项可达多少分"，
+  由 scoring.uplift() 回算补偿后的有效总分，供选型建议使用。
+  原则：补偿只提升"有效分"，不改变"原生分"——原生分是协议的先天属性，
+  补偿是部署与架构层面的后天补救。
+
+measures:
+
+  - id: M-TLS-TUNNEL
+    name: "前置 TLS 隧道（stunnel / Modbus Security 802）"
+    applies_to: [modbus]
+    lift:
+      E1: 3
+      E2: 3
+      E3: 2
+      I1: 2
+      I3: 2
+    cost: "中"
+    effort: "需在两侧改造连接方式，对既有 HMI/PLC 组态需回归测试"
+    basis: "TLS 提供机密性与完整性，但不解决对端身份（无证书时）"
+    residual_risk: ["无双向认证时仍可中间人", "隧道端点以外的明文段仍在风险中"]
+
+  - id: M-62351-3
+    name: "启用 IEC 62351-3 TLS 通道"
+    applies_to: [iec104]
+    lift:
+      E1: 3
+      E2: 3
+      E3: 2
+      I1: 2
+    cost: "中"
+    effort: "需主站与终端同时支持 62351-3，存量设备升级周期长"
+    basis: "标准化的 104 加密方案，互操作性好"
+    residual_risk: ["仅覆盖通道，不解决应用层授权"]
+
+  - id: M-62351-5
+    name: "启用 IEC 62351-5 SAv5 认证"
+    applies_to: [iec104]
+    lift:
+      A1: 3
+      A2: 3
+      A3: 3
+      I2: 3
+    cost: "中高"
+    effort: "需具备挑战-应答与密钥更新能力，老终端普遍不支持"
+    basis: "为 104 量身定制的应用层认证，抗重放且有密钥更新"
+    residual_risk: ["密钥分发依赖人工，运维成本高"]
+
+  - id: M-WHITELIST-GW
+    name: "功能码/寄存器级白名单网关"
+    applies_to: [modbus, s7comm, iec104]
+    lift:
+      A3: 3
+      I3: 1
+    cost: "中"
+    effort: "需逐点梳理正常业务报文基线，误拦风险需灰度"
+    basis: "把'任意功能码可达'收敛为'仅允许清单内操作'，等效补偿授权缺失"
+    residual_risk: ["报文合法但语义恶意（如合法功能码写恶意值）仍可穿过"]
+
+  - id: M-SEGMENT
+    name: "按 Purdue 模型网络分区 + 工业防火墙"
+    applies_to: [modbus, s7comm, iec104]
+    lift:
+      A1: 1
+      A3: 1
+      L1: 1
+    cost: "高"
+    effort: "需停产窗口改造网络，且要维护访问控制矩阵"
+    basis: "攻击面收敛，未授权源无法直达协议端点"
+    residual_risk: ["区内横向移动不受限"]
+
+  - id: M-IDS
+    name: "工控 IDS 规则集（Snort/Suricata）"
+    applies_to: [modbus, s7comm, iec104]
+    lift:
+      L2: 1
+      L3: 1
+    cost: "低"
+    effort: "旁路镜像即可，规则需按现场功能码分布调优"
+    basis: "补足协议自身缺失的因果与时间关联，提升可审计性"
+    residual_risk: ["只能发现不能阻止，且依赖流量可见性"]
+
+  - id: M-LOG
+    name: "交换机镜像 + 集中日志（Syslog/NetFlow）"
+    applies_to: [modbus, s7comm, iec104]
+    lift:
+      L1: 1
+      L3: 1
+    cost: "低"
+    effort: "需规划日志存储与时钟同步"
+    basis: "统一时间基准是取证的前提，成本最低的补偿之一"
+    residual_risk: ["时钟不同步会使关联失效"]
+
+  - id: M-S7-ACCESS
+    name: "S7 设备访问级别 + 工程口物理管控"
+    applies_to: [s7comm]
+    lift:
+      A1: 2
+      A3: 2
+      L1: 1
+    cost: "低"
+    effort: "在 TIA 中配置访问级别，配合工程口钥匙/网段隔离"
+    basis: "利用设备既有能力，不改变协议但显著抬高写操作门槛"
+    residual_risk: ["口令强度与保管依赖管理，非技术强制"]
+
+combos:
+  - id: C-MODBUS-BEST
+    name: "Modbus 存量系统加固组合"
+    measures: [M-TLS-TUNNEL, M-WHITELIST-GW, M-IDS, M-LOG]
+    scenario: "无法更换协议，只能在现有 Modbus 上做补偿"
+
+  - id: C-104-BEST
+    name: "IEC 104 标准化加固组合"
+    measures: [M-62351-3, M-62351-5, M-SEGMENT, M-IDS]
+    scenario: "新建或可升级的调度通道，走标准安全扩展路线"
+
+  - id: C-S7-BEST
+    name: "S7comm 管理型补偿组合"
+    measures: [M-S7-ACCESS, M-SEGMENT, M-IDS, M-LOG]
+    scenario: "西门子存量产线，靠设备能力 + 管理手段"
