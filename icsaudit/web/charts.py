@@ -126,6 +126,10 @@ def dim_bars(reports: list, weights: dict[str, float]) -> list[dict]:
                 "name": dim_name,
                 "weight": round(weights.get(dim_id, 0.0), 3),
                 "protocols": protocols,
+                "delta": round(
+                    max(p["value"] for p in protocols) - min(p["value"] for p in protocols), 1
+                ),
+                "flat": max(p["value"] for p in protocols) < 0.05,
             }
         )
     return bars(dims)

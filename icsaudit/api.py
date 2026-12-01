@@ -26,7 +26,7 @@ from fastapi.templating import Jinja2Templates
 from . import __version__, config
 from .core import analyze, recommend, scoring
 from .core.model import Comparison
-from .web import charts
+from .web import charts, compare
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "web" / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
@@ -153,6 +153,7 @@ def build_view(cmp: Comparison) -> dict:
         "protocols": protocols,
         "radar": radar,
         "dim_bars": charts.dim_bars(reports, cmp.weights),
+        "matrix": compare.build(cmp),
         "robustness": cmp.robustness,
         "spec_order": [cmp.reports[k].display_name for k, _ in cmp.spec_ranking],
         "sample_files": [Path(p).name for p in cmp.sample_files],
@@ -442,6 +443,22 @@ def _export_xlsx(cmp: Comparison) -> bytes:
             *scores, spec,
         ])
 
+    # 逐项对比：一行一项，三协议并排 + 极差（对应报告页的矩阵视图）
+    matrix = compare.build(cmp)
+    wsc = wb.create_sheet("逐项对比")
+    wsc.append([
+        "维度", "编号", "指标",
+        *[p["name"] for p in matrix["protocols"]],
+        "极差", "并列/单列",
+    ])
+    for g in matrix["groups"]:
+        for it in g["items"]:
+            wsc.append([
+                g["name"], it["id"], it["name"],
+                *[c["score"] for c in it["cells"]],
+                it["delta"], it["position"],
+            ])
+
     ws3 = wb.create_sheet("证据链")
     ws3.append(["协议", "编号", "指标", "得分", "规范分", "依据", "置信度", "证据"])
     for key in order:
@@ -453,8 +470,8 @@ def _export_xlsx(cmp: Comparison) -> bytes:
                 round(item.confidence, 2), "；".join(item.evidence),
             ])
 
-    widths = {"A": 10, "B": 26, "C": 44, "D": 10, "E": 14, "F": 14, "G": 14, "H": 70}
-    for sheet in (ws, ws2, ws3):
+    widths = {"A": 10, "B": 26, "C": 44, "D": 12, "E": 14, "F": 14, "G": 14, "H": 70}
+    for sheet in (ws, ws2, wsc, ws3):
         for cell in sheet[1]:
             cell.fill = head_fill
             cell.font = head_font
