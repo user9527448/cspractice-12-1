@@ -24,6 +24,34 @@ def _seq_monotonic(values: list[int]) -> float:
     return inc / (len(values) - 1)
 
 
+def _streams(parsed: list[ParsedFrame], field: str) -> dict[tuple, list[int]]:
+    """按单向流（五元组）拆分某个序号字段。
+
+    必须分流的理由：真实抓包里同一协议会有多个并发连接，而且两个方向各有
+    独立的序号空间。混在一起算单调性会得到毫无意义的比例——用真实 104 抓包
+    回测时，"序号连续性"被算成 64%，把完整性分从 2 打到 1，其实是测量错误。
+    """
+    out: dict[tuple, list[int]] = {}
+    for p in parsed:
+        v = p.fields.get(field)
+        if v is None:
+            continue
+        f = p.frame
+        out.setdefault((f.src, f.sport, f.dst, f.dport), []).append(v)
+    return out
+
+
+def _weighted_monotonic(streams: dict[tuple, list[int]]) -> tuple[float, int]:
+    """按帧数加权的流内连续性，以及流数量。"""
+    total = sum(len(v) for v in streams.values())
+    if total == 0:
+        return 0.0, 0
+    acc = 0.0
+    for vals in streams.values():
+        acc += _seq_monotonic(vals) * len(vals)
+    return acc / total, len(streams)
+
+
 def _sessions(parsed: list[ParsedFrame]) -> int:
     keys: set[tuple] = set()
     for p in parsed:
@@ -83,6 +111,7 @@ def _empty_feats() -> dict:
         "seq_present": False,
         "seq_bitwidth": 0,
         "seq_monotonic": 0.0,
+        "seq_streams": 0,
         "ack_observed": False,
         "header_integrity_level": 0,
         "device_scope": False,
@@ -135,6 +164,9 @@ def _modbus_feats(ok: list[ParsedFrame]) -> dict:
     if excs:
         fields.append("异常码")
 
+    tid_streams = _streams(ok, "tid")
+    tid_mono, tid_n = _weighted_monotonic(tid_streams)
+
     return {
         "n_write_ops": len(writes),
         # 三协议均无认证机制，故"受保护写操作"恒为 0；
@@ -142,7 +174,8 @@ def _modbus_feats(ok: list[ParsedFrame]) -> dict:
         "n_guarded_ops": 0,
         "seq_present": bool(tids),
         "seq_bitwidth": 16,
-        "seq_monotonic": round(_seq_monotonic(tids), 4),
+        "seq_monotonic": round(tid_mono, 4),
+        "seq_streams": tid_n,
         "ack_observed": False,
         "header_integrity_level": 1,  # MBAP 头无任何校验字段
         "device_scope": len(uids) >= 1 and uids != {None},
@@ -166,12 +199,16 @@ def _s7_feats(ok: list[ParsedFrame]) -> dict:
     if errors:
         fields.append("错误类/错误码")
 
+    ref_streams = _streams(ok, "pdu_ref")
+    ref_mono, ref_n = _weighted_monotonic(ref_streams)
+
     return {
         "n_write_ops": len(writes),
         "n_guarded_ops": 0,
         "seq_present": bool(refs),
         "seq_bitwidth": 16,
-        "seq_monotonic": round(_seq_monotonic(refs), 4),
+        "seq_monotonic": round(ref_mono, 4),
+        "seq_streams": ref_n,
         "ack_observed": False,
         "header_integrity_level": 2,  # TPKT/COTP/S7 三层长度字段可交叉校验
         "device_scope": False,
@@ -190,8 +227,9 @@ def _iec104_feats(ok: list[ParsedFrame]) -> dict:
     u_frames = [p for p in ok if p.fields.get("format") == "U"]
     s_frames = [p for p in ok if p.fields.get("format") == "S"]
 
-    ns = [p.fields["ns"] for p in i_frames if p.fields.get("ns") is not None]
-    nr = [p.fields["nr"] for p in ok if p.fields.get("nr") is not None]
+    ns_streams = _streams(i_frames, "ns")
+    ns_mono, ns_n = _weighted_monotonic(ns_streams)
+    nr_streams = _streams(ok, "nr")
 
     cmds = [p for p in ok if p.fields.get("is_command")]
     timetag = [p for p in ok if p.fields.get("has_timetag")]
@@ -200,17 +238,18 @@ def _iec104_feats(ok: list[ParsedFrame]) -> dict:
     if timetag:
         fields.append("CP56Time2a")
 
-    # 接收序号递增即视为"对端在确认"，这是 104 独有的抗重放证据
-    ack_observed = bool(nr) and len(nr) >= 2 and max(nr) > min(nr)
-    if s_frames:
-        ack_observed = True
+    # 接收序号在任一单向流内递增，即视为"对端在确认"——104 独有的抗重放证据
+    ack_observed = any(
+        len(v) >= 2 and max(v) > min(v) for v in nr_streams.values()
+    ) or bool(s_frames)
 
     return {
         "n_write_ops": len(cmds),
         "n_guarded_ops": 0,
-        "seq_present": bool(ns),
+        "seq_present": bool(ns_streams),
         "seq_bitwidth": 15,
-        "seq_monotonic": round(_seq_monotonic(ns), 4),
+        "seq_monotonic": round(ns_mono, 4),
+        "seq_streams": ns_n,
         "ack_observed": ack_observed,
         "header_integrity_level": 2,  # APCI 控制域含序号，参与端到端确认
         "device_scope": True,  # 公共地址可定位到站

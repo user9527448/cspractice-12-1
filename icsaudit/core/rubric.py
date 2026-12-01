@@ -98,7 +98,10 @@ def rule_sequence_strength(f: dict, p: dict) -> dict | None:
     else:
         score = 1
 
-    ev = [f"序号位宽 {width} bit，连续性 {mono:.1%}，对端确认 {'有' if ack else '无'}"]
+    ev = [
+        f"序号位宽 {width} bit，{f.get('seq_streams', 1)} 条单向流，"
+        f"流内连续性 {mono:.1%}，对端确认 {'有' if ack else '无'}"
+    ]
     note = ""
     if ack and mono < ok:
         note = "样本中序号连续性异常，疑似重放或丢帧，据此下调"
