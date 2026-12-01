@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}项目 · icsaudit{% endblock %}
+{% block body %}
+
+{% if error %}<div class="alert">数据库不可用：{{ error }}（上传即评测仍可正常使用）</div>{% endif %}
+
+<div class="card">
+  <h2>新建项目</h2>
+  <p class="muted small" style="margin:-6px 0 12px">
+    一个项目对应一个测评对象（某变电站、某产线、某台网关）。同一项目下的多次测评可以做基线对比。
+  </p>
+  <form method="post" action="/projects" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+    <input class="input" name="name" placeholder="项目名称，如 XX变电站-2026Q4" required style="flex:1;min-width:220px">
+    <input class="input" name="note" placeholder="备注（可选）" style="flex:1;min-width:180px">
+    <button class="btn" type="submit">创建</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>项目列表</h2>
+  {% if projects %}
+  <table>
+    <thead><tr><th>项目</th><th class="num">测评次数</th><th>最近一次</th><th class="num">最近得分</th><th></th></tr></thead>
+    <tbody>
+    {% for p in projects %}
+      <tr>
+        <td><a href="/projects/{{ p.id }}">{{ p.name }}</a>
+          {% if p.note %}<div class="muted small">{{ p.note }}</div>{% endif %}</td>
+        <td class="num">{{ p.count }}</td>
+        <td class="small">{{ p.last_at or '—' }}</td>
+        <td class="num">{{ p.last_winner or '—' }}</td>
+        <td><a class="btn sm ghost" href="/projects/{{ p.id }}">进入</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted small">还没有项目。上面新建一个，之后的测评就能归档并做对比。</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>未归档的临时测评</h2>
+  <p class="muted small" style="margin:-6px 0 10px">
+    归到项目下才能做基线对比。临时测评只保留评分快照，用于查看历史。
+  </p>
+  {% if recent %}
+  <table>
+    <thead><tr><th>编号</th><th>时间</th><th>规则</th><th>第一名</th><th class="num">得分</th></tr></thead>
+    <tbody>
+    {% for a in recent %}
+      <tr>
+        <td class="num small">{{ a.number }}</td>
+        <td class="small">{{ a.created_at }}</td>
+        <td class="small">v{{ a.rubric_version }}</td>
+        <td class="small">{{ a.winner }}</td>
+        <td class="num">{{ a.winner_total }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted small">暂无临时测评。</p>
+  {% endif %}
+</div>
+
+{% endblock %}

@@ -13,12 +13,32 @@
       <div id="picked" class="small" style="margin-top:10px;color:#2563eb"></div>
       <input type="file" id="file" name="files" multiple accept=".pcap,.pcapng,.cap,.csv,.txt,.hex">
     </label>
+
+    {% if db_ok %}
+    <div style="margin-top:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <span class="small muted">归属项目</span>
+      <select name="project_id" class="input" style="max-width:220px">
+        <option value="">不归档（临时测评）</option>
+        {% for p in projects %}
+        <option value="{{ p.id }}">{{ p.name }}</option>
+        {% endfor %}
+      </select>
+      <span class="small muted">或新建</span>
+      <input class="input" name="project_name" placeholder="新项目名称" style="max-width:200px">
+    </div>
+    {% endif %}
+
     <div style="margin-top:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
       <button class="btn" type="submit">开始评测</button>
       <button class="btn ghost" type="submit" name="preset" value="1">载入内置三协议样本</button>
       <span class="muted small">内置样本：{{ presets|join('、') if presets else '未找到' }}</span>
     </div>
   </form>
+  {% if db_ok %}
+  <p class="muted small" style="margin:10px 0 0">
+    归档后会生成报告编号，并可在「项目」里与上一次测评做基线对比。
+  </p>
+  {% endif %}
 </div>
 
 <div class="row">
@@ -39,7 +59,7 @@
   <div class="col card tight">
     <h3 style="margin-top:0">看什么</h3>
     <p class="muted small" style="margin:0">
-      排名、雷达图、逐项得分与证据链、权重扰动下的排名稳健性，以及补偿措施回算。
+      排名、逐项问答与证据链、选型建议、补偿措施回算，以及权重扰动下的排名稳健性。
       支持导出 HTML / JSON / XLSX。
     </p>
   </div>

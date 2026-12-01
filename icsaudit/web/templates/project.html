@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}{{ p.name }} · icsaudit{% endblock %}
+{% block body %}
+
+<div class="card tight">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap">
+    <div>
+      <h2 style="margin:0 0 4px">{{ p.name }}</h2>
+      <div class="muted small">
+        {% if p.note %}{{ p.note }} · {% endif %}
+        创建于 {{ p.created_at }} · 共 {{ p.count }} 次测评 · 规则 v{{ rubric_version }}
+      </div>
+    </div>
+    <div style="display:flex;gap:8px">
+      {% if pair %}
+      <a class="btn sm" href="/compare?base={{ pair[1] }}&target={{ pair[0] }}">最近两次对比</a>
+      {% endif %}
+      <a class="btn sm ghost" href="/">新建测评</a>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>测评历史</h2>
+  {% if history %}
+  <table>
+    <thead>
+      <tr>
+        <th>编号</th><th>时间</th><th class="num">规则</th>
+        <th>第一名</th><th class="num">得分</th><th class="num">较上次</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for a in history %}
+      <tr>
+        <td class="num small">{{ a.number }}</td>
+        <td class="small">{{ a.created_at }}</td>
+        <td class="num small">v{{ a.rubric_version }}</td>
+        <td class="small">{{ a.winner }}</td>
+        <td class="num"><strong>{{ a.winner_total }}</strong></td>
+        <td class="num small">
+          {% if a.delta is none %}<span class="muted">—</span>
+          {% elif a.delta > 0 %}<span class="delta-up">↑ {{ a.delta }}</span>
+          {% elif a.delta < 0 %}<span class="delta-down">↓ {{ a.delta }}</span>
+          {% else %}<span class="delta-flat">= 0</span>{% endif %}
+        </td>
+        <td class="small">
+          {% if not loop.last %}
+          <a href="/compare?base={{ history[loop.index0 + 1].id }}&target={{ a.id }}">与上次对比</a>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small" style="margin:12px 0 0">
+    历史记录只保留评分快照用于对比；完整证据链（逐项判定依据）不落盘，
+    因为原始样本已不在服务器上。需要完整报告请重新上传样本评测。
+  </p>
+  {% else %}
+  <p class="muted small">这个项目还没有测评记录。回到首页上传样本时会看到归属选项。</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>这个项目能回答什么</h2>
+  <p class="muted small" style="margin:0">
+    同一条产线改完网络配置或加了网关之后，再传一次样本，就能用「与上次对比」看出
+    12 项里哪几项真的变了、总分涨了多少——这是"改前 11.4 分、改后 19.6 分"这类结论的来源。
+  </p>
+</div>
+
+{% endblock %}

@@ -15,6 +15,27 @@
   </div>
 </div>
 
+{# ── 归档信息：编号 / 规则版本 / 项目 / 基线对比入口 ─────────── #}
+{% if number %}
+<div class="meta-band no-print">
+  <span>报告编号 <b>{{ number }}</b></span>
+  <span class="sep">|</span>
+  <span>评分规则 <b>v{{ rubric_version }}</b></span>
+  {% if project %}
+  <span class="sep">|</span>
+  <span>归属项目 <a href="/projects/{{ project.id }}">{{ project.name }}</a></span>
+  {% endif %}
+  {% if prev_id and aid %}
+  <span class="sep">|</span>
+  <a class="btn sm ghost" href="/compare?base={{ prev_id }}&target={{ aid }}">与上次测评对比</a>
+  {% endif %}
+  {% if db_error %}
+  <span class="sep">|</span>
+  <span style="color:#b45309">未归档：{{ db_error }}</span>
+  {% endif %}
+</div>
+{% endif %}
+
 {# ── 结论区：一句话 + 三张协议卡 ─────────────────────────────── #}
 <div class="hero">
   <p class="hero-line">{{ v.matrix.hero.sentence }}</p>
@@ -178,6 +199,43 @@
     {% endfor %}
   </section>
   {% endfor %}
+</div>
+
+{# ── 选型建议（题目要求 4）──────────────────────────────────── #}
+<div class="card">
+  <h2>协议选型建议</h2>
+  <p class="small" style="margin:-6px 0 12px;padding:10px 14px;background:#eff6ff;border-radius:8px">
+    若可自由选型，推荐 <strong>{{ v.selection.pick_name }}</strong>。{{ v.selection.reason }}
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>协议</th>
+        <th class="num">当前分</th>
+        <th class="num">补偿上限</th>
+        <th class="num">可提升</th>
+        <th class="num">最高代价</th>
+        <th>主要靠什么措施</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for r in v.selection.rows %}
+      <tr{% if r.protocol == v.selection.pick %} class="first"{% endif %}>
+        <td>{{ r.name }}</td>
+        <td class="num">{{ r.now }}</td>
+        <td class="num"><strong>{{ r.ceiling }}</strong></td>
+        <td class="num" style="color:#059669">+{{ r.gain }}</td>
+        <td class="num">{{ r.cost }}</td>
+        <td class="small">
+          {% if r.measures %}
+            {% for m in r.measures[:2] %}{{ m.name }}（+{{ m.delta }}）{% if not loop.last %}、{% endif %}{% endfor %}
+          {% else %}—{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small" style="margin:12px 0 0">{{ v.selection.note }}</p>
 </div>
 
 {# ── 改进建议 ───────────────────────────────────────────────── #}

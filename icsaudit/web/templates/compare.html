@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}基线对比 · icsaudit{% endblock %}
+{% block body %}
+
+<div class="card tight">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+    <div>
+      <h2 style="margin:0 0 4px">基线对比</h2>
+      <div class="muted small">
+        基线 <strong>{{ d.base.number }}</strong>（{{ d.base.at }}，规则 v{{ d.base.rubric }}）
+        →
+        当前 <strong>{{ d.target.number }}</strong>（{{ d.target.at }}，规则 v{{ d.target.rubric }}）
+      </div>
+    </div>
+    <div class="muted small">共 {{ d.changed_items }} 项发生变化</div>
+  </div>
+  {% if not d.rubric_same %}
+  <div class="alert" style="margin-top:12px">
+    两次测评使用的规则版本不同（v{{ d.base.rubric }} vs v{{ d.target.rubric }}），
+    分数的变化可能部分来自规则调整，不完全是部署改动导致的。
+  </div>
+  {% endif %}
+</div>
+
+{% for p in d.protocols %}
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+    <h2 style="margin:0">{{ p.name }}</h2>
+    <div class="num" style="font-size:15px">
+      {{ p.total_before }} → <strong>{{ p.total_after }}</strong>
+      {% if p.total_delta is not none %}
+        {% if p.total_delta > 0 %}<span class="delta-up">（+{{ p.total_delta }}）</span>
+        {% elif p.total_delta < 0 %}<span class="delta-down">（{{ p.total_delta }}）</span>
+        {% else %}<span class="delta-flat">（无变化）</span>{% endif %}
+      {% endif %}
+    </div>
+  </div>
+
+  <h3>四个维度</h3>
+  <table>
+    <thead><tr><th>维度</th><th class="num">基线</th><th class="num">当前</th><th class="num">变化</th></tr></thead>
+    <tbody>
+    {% for dd in p.dims %}
+      <tr>
+        <td>{{ {'A':'认证','E':'加密','I':'完整性','L':'可审计'}[dd.id] }}</td>
+        <td class="num">{{ dd.before }}</td>
+        <td class="num">{{ dd.after }}</td>
+        <td class="num">
+          {% if dd.delta is none %}—
+          {% elif dd.delta > 0 %}<span class="delta-up">+{{ dd.delta }}</span>
+          {% elif dd.delta < 0 %}<span class="delta-down">{{ dd.delta }}</span>
+          {% else %}<span class="delta-flat">0</span>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <h3>逐项变化</h3>
+  <table>
+    <thead><tr><th class="num" style="width:56px">项</th><th class="num">基线</th><th class="num">当前</th><th class="num">变化</th><th>说明</th></tr></thead>
+    <tbody>
+    {% for it in p['items'] %}
+      <tr{% if it.delta not in (none, 0) %} style="background:#fbfdff"{% endif %}>
+        <td class="num">{{ it.id }}</td>
+        <td class="num">{{ it.before if it.before is not none else '—' }}</td>
+        <td class="num">{{ it.after if it.after is not none else '—' }}</td>
+        <td class="num">
+          {% if it.delta is none %}—
+          {% elif it.delta > 0 %}<span class="delta-up">+{{ it.delta }}</span>
+          {% elif it.delta < 0 %}<span class="delta-down">{{ it.delta }}</span>
+          {% else %}<span class="delta-flat">0</span>{% endif %}
+        </td>
+        <td class="small muted">
+          {% if it.delta is none %}本次或上次缺测
+          {% elif it.delta > 0 %}该能力有实质改善
+          {% elif it.delta < 0 %}该项退化，需核查是否配置回退
+          {% else %}无变化{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endfor %}
+
+<div class="card tight">
+  <h2 style="margin-bottom:10px">怎么读这份对比</h2>
+  <p class="muted small" style="margin:0">
+    对比只反映「部署状态」类的变化（加密率、写操作是否受保护、序号是否连续、时标是否启用）。
+    规范基线类的 7 项不会因为改配置而变——它们是协议的先天能力。
+    如果某项分数上升但维度分没动，说明该项权重低，属正常现象。
+  </p>
+</div>
+
+{% endblock %}

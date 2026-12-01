@@ -142,6 +142,18 @@ details.cmp[open]>summary{background:#f8fbff;border-bottom:1px solid var(--line)
   .q-row{grid-template-columns:96px 52px 46px 1fr}
   .cmp-detail{grid-template-columns:1fr}
 }
+/* 表单与差异标记 */
+.input{border:1px solid var(--line);border-radius:7px;padding:7px 11px;font-size:13px;
+  font-family:inherit;background:#fff;color:var(--ink)}
+.input:focus{outline:2px solid #bfdbfe;border-color:#93c5fd}
+.delta-up{color:#059669;font-weight:600}
+.delta-down{color:#dc2626;font-weight:600}
+.delta-flat{color:#94a3b8}
+.meta-band{display:flex;gap:16px;flex-wrap:wrap;align-items:center;font-size:12px;
+  color:#475569;background:#f8fafc;border:1px solid var(--line);border-radius:9px;
+  padding:9px 14px;margin:14px 0}
+.meta-band b{color:#0f172a}
+.meta-band .sep{color:#cbd5e1}
 /* 表格 */
 table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
@@ -200,6 +212,7 @@ details .body{padding:0 14px 14px}
     <div class="brand">icsaudit<em>工控协议安全性测评 · {{ app_version }}</em></div>
     <nav>
       <a href="/" class="{{ 'on' if active=='analyze' }}">快速评测</a>
+      <a href="/projects" class="{{ 'on' if active=='projects' }}">项目</a>
       <a href="/frame" class="{{ 'on' if active=='frame' }}">单帧速判</a>
       <a href="/system" class="{{ 'on' if active=='system' }}">系统信息</a>
       <a href="/docs" target="_blank" rel="noopener">API 文档</a>
