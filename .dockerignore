@@ -1,0 +1,20 @@
+# 构建上下文瘦身：不带本地虚拟环境、历史产物和 git 元数据
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.git/
+.github/
+out/
+reports/
+uploads/
+dist/
+*.log
+*.tar
+docs/
+tests/
+scripts/

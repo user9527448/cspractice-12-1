@@ -30,3 +30,10 @@ wheels/
 .vscode/
 .idea/
 .DS_Store
+
+# 用于验证打包的临时环境
+.venv-wheel/
+.venv-*/
+build/
+dist/
+
