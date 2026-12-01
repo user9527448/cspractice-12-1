@@ -37,3 +37,7 @@ wheels/
 build/
 dist/
 
+
+# 本地数据库
+var/
+

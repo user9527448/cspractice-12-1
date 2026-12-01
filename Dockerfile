@@ -18,8 +18,14 @@ COPY samples ./samples
 ENV ICSAUDIT_DATA_DIR=/app/data \
     ICSAUDIT_SAMPLES_DIR=/app/samples
 
-# 非 root 运行
-RUN useradd --create-home --uid 10001 app && chown -R app:app /app
+ENV ICSAUDIT_DATA_DIR=/app/data \
+    ICSAUDIT_SAMPLES_DIR=/app/samples \
+    ICSAUDIT_DB=/app/var/icsaudit.db
+
+# 非 root 运行；var 目录用于 SQLite（项目与测评历史）
+RUN mkdir -p /app/var \
+    && useradd --create-home --uid 10001 app \
+    && chown -R app:app /app
 USER app
 
 EXPOSE 8000

@@ -23,7 +23,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import __version__, config
+from . import __version__, config, db
 from .core import analyze, recommend, scoring
 from .core.model import Comparison
 from .web import charts, compare
@@ -31,6 +31,17 @@ from .web import charts, compare
 TEMPLATES_DIR = Path(__file__).resolve().parent / "web" / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 templates.env.globals["app_version"] = __version__
+
+# 持久化是可选外壳：初始化失败只能影响项目/历史功能，
+# 绝不能影响"上传 → 评分 → 报告"这条主路径（机考环境可能只读或无盘）。
+_DB_OK = True
+try:
+    db.init()
+except Exception as _exc:  # noqa: BLE001
+    _DB_OK = False
+    _DB_ERROR = str(_exc)
+else:
+    _DB_ERROR = ""
 
 app = FastAPI(
     title="icsaudit — 工控协议安全性测评工具",
@@ -154,20 +165,50 @@ def build_view(cmp: Comparison) -> dict:
         "radar": radar,
         "dim_bars": charts.dim_bars(reports, cmp.weights),
         "matrix": compare.build(cmp),
+        "selection": recommend.selection(cmp),
         "robustness": cmp.robustness,
         "spec_order": [cmp.reports[k].display_name for k, _ in cmp.spec_ranking],
         "sample_files": [Path(p).name for p in cmp.sample_files],
     }
 
 
-def _run_analysis(paths: list[Path]) -> tuple[str, Comparison]:
+def _run_analysis(
+    paths: list[Path],
+    project_id: str | None = None,
+    sample_names: list[str] | None = None,
+) -> tuple[str, Comparison]:
     cmp = analyze.analyze_paths(paths)
     rid = uuid.uuid4().hex[:12]
-    _put(rid, {"cmp": cmp, "created": datetime.now()})
+
+    meta: dict = {"number": None, "project_id": project_id, "prev_id": None, "db_error": ""}
+    if _DB_OK:
+        try:
+            rec = db.add_assessment(
+                project_id, cmp, sample_names or [Path(p).name for p in paths]
+            )
+            meta.update(rec)
+            if project_id:
+                hist = db.list_assessments(project_id)
+                if len(hist) > 1:
+                    meta["prev_id"] = hist[1]["id"]
+        except Exception as exc:  # noqa: BLE001 - 归档失败不阻断出报告
+            meta["db_error"] = str(exc)
+
+    _put(rid, {"cmp": cmp, "created": datetime.now(), **meta})
     return rid, cmp
 
 
 # ------------------------------------------------------------------------- 页面
+
+
+def _project_options() -> list[dict]:
+    """项目下拉选项。数据库不可用时返回空列表，页面照常渲染。"""
+    if not _DB_OK:
+        return []
+    try:
+        return [{"id": p["id"], "name": p["name"]} for p in db.list_projects()]
+    except Exception:  # noqa: BLE001
+        return []
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -181,6 +222,8 @@ def page_index(request: Request):
             "presets": presets,
             "max_mb": config.max_upload_mb(),
             "port": config.app_port(),
+            "projects": _project_options(),
+            "db_ok": _DB_OK,
         },
     )
 
@@ -190,6 +233,8 @@ async def do_analyze(
     request: Request,
     files: list[UploadFile] | None = File(default=None),
     preset: str = Form(default=""),
+    project_id: str = Form(default=""),
+    project_name: str = Form(default=""),
 ):
     uploads = [f for f in (files or []) if f and f.filename]
     tmp_dir: Path | None = None
@@ -222,7 +267,13 @@ async def do_analyze(
         else:
             raise ValueError("请选择要评测的样本文件")
 
-        rid, _ = _run_analysis(saved)
+        pid = (project_id or "").strip() or None
+        if not pid and (project_name or "").strip():
+            pid = db.create_project(project_name.strip())
+
+        rid, _ = _run_analysis(
+            saved, project_id=pid, sample_names=[p.name for p in saved]
+        )
         return RedirectResponse(url=f"/report/{rid}", status_code=303)
 
     except Exception as exc:  # noqa: BLE001 - 所有失败都要回页面，不能 500 白屏
@@ -234,6 +285,7 @@ async def do_analyze(
                 "presets": [p.name for p in config.preset_samples()],
                 "max_mb": config.max_upload_mb(),
                 "port": config.app_port(),
+                "projects": _project_options(),
                 "error": str(exc),
             },
             status_code=400,
@@ -250,8 +302,98 @@ async def do_analyze(
 def page_report(request: Request, rid: str):
     payload = _get(rid)
     view = build_view(payload["cmp"])
+    proj = None
+    if payload.get("project_id"):
+        try:
+            proj = db.get_project(payload["project_id"])
+        except Exception:  # noqa: BLE001
+            proj = None
     return templates.TemplateResponse(
-        request, "report.html", {"active": "analyze", "rid": rid, "v": view}
+        request,
+        "report.html",
+        {
+            "active": "analyze",
+            "rid": rid,
+            "v": view,
+            "aid": payload.get("id"),
+            "number": payload.get("number"),
+            "project": proj,
+            "prev_id": payload.get("prev_id"),
+            "db_error": payload.get("db_error") or "",
+            "rubric_version": db.rubric_version(),
+        },
+    )
+
+
+# ------------------------------------------------------------- 项目 / 历史 / 对比
+
+
+@app.get("/projects", response_class=HTMLResponse)
+def page_projects(request: Request):
+    items: list[dict] = []
+    recent: list[dict] = []
+    err = _DB_ERROR
+    if _DB_OK:
+        try:
+            items = db.list_projects()
+            recent = db.list_assessments(None)
+        except Exception as exc:  # noqa: BLE001
+            err = str(exc)
+    return templates.TemplateResponse(
+        request,
+        "projects.html",
+        {"active": "projects", "projects": items, "recent": recent, "error": err},
+    )
+
+
+@app.post("/projects")
+def create_project_form(
+    name: str = Form(default=""),
+    note: str = Form(default=""),
+):
+    if not name.strip():
+        return RedirectResponse(url="/projects", status_code=303)
+    try:
+        pid = db.create_project(name, note)
+    except Exception:  # noqa: BLE001
+        return RedirectResponse(url="/projects", status_code=303)
+    return RedirectResponse(url=f"/projects/{pid}", status_code=303)
+
+
+@app.get("/projects/{pid}", response_class=HTMLResponse)
+def page_project(request: Request, pid: str):
+    try:
+        proj = db.get_project(pid)
+        hist = db.list_assessments(pid) if proj else []
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail=f"数据库不可用：{exc}") from exc
+    if proj is None:
+        raise HTTPException(status_code=404, detail="项目不存在")
+    return templates.TemplateResponse(
+        request,
+        "project.html",
+        {
+            "active": "projects",
+            "p": proj,
+            "history": hist,
+            "rubric_version": db.rubric_version(),
+            "pair": (hist[0]["id"], hist[1]["id"]) if len(hist) > 1 else None,
+        },
+    )
+
+
+@app.get("/compare", response_class=HTMLResponse)
+def page_compare(request: Request, base: str = "", target: str = ""):
+    if not base or not target:
+        return RedirectResponse(url="/projects", status_code=303)
+    try:
+        data = db.compare(base, target)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail=f"数据库不可用：{exc}") from exc
+    if data is None:
+        raise HTTPException(status_code=404, detail="测评记录不存在")
+    return templates.TemplateResponse(
+        request, "compare.html", {"active": "projects", "d": data}
     )
 
 

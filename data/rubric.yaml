@@ -3,6 +3,7 @@ version: "1.0"
 meta:
   name: "工控协议安全性测评指标体系"
   short: "ICS-PSI"
+  version: "1.0"
   dimensions: 4
   items: 12
   scale: "0-4"
