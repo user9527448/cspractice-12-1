@@ -1,0 +1,32 @@
+# ---- Python ----
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# ---- 运行产物 ----
+reports/
+uploads/
+out/
+*.log
+
+# ---- 密钥与本地配置（P2 要求：仓库内不得出现口令与私钥）----
+.env
+*.pem
+*.key
+secrets/
+
+# ---- 离线交付包（体积大，不进仓库）----
+dist/
+wheels/
+*.tar
+
+# ---- 编辑器 ----
+.vscode/
+.idea/
+.DS_Store

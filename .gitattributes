@@ -1,0 +1,20 @@
+# 统一换行，避免 Windows 检出后 CRLF 进入 Linux 容器导致脚本无法执行
+* text=auto eol=lf
+
+# 二进制样本不做换行转换
+*.pcap binary
+*.pcapng binary
+*.png binary
+*.jpg binary
+*.pdf binary
+*.xlsx binary
+*.docx binary
+*.tar binary
+
+# Windows 侧脚本保留 CRLF
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 锁文件
+*.lock text eol=lf
