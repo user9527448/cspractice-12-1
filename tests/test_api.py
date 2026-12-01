@@ -47,12 +47,41 @@ def test_index_page(client):
 def test_report_page_content(client, report_id):
     r = client.get(f"/report/{report_id}")
     assert r.status_code == 200
-    for token in ("排名总览", "IEC 60870-5-104", "S7comm", "Modbus/TCP",
+    for token in ("逐项对比", "IEC 60870-5-104", "S7comm", "Modbus/TCP",
                   "Kendall", "补偿措施与回算", "规范基线"):
         assert token in r.text, token
     # 雷达图是服务端渲染的 SVG 多边形
     assert "<polygon" in r.text
     assert "权重" in r.text
+
+
+def test_report_has_layered_structure(client, report_id):
+    """四层信息密度：结论条 → 四维 → 逐项矩阵 → 展开依据。"""
+    r = client.get(f"/report/{report_id}")
+    assert "排名第一" in r.text          # L0 结论条
+    assert "四维能力形态" in r.text       # L1
+    assert "逐项对比（12 项 × 3 协议）" in r.text  # L2
+    assert "判定证据" in r.text           # L3 展开面板
+    assert "评分锚点" in r.text
+    assert "要拿" in r.text and "还差" in r.text
+
+
+def test_report_matrix_shows_all_items(client, report_id):
+    """12 项必须全部出现在矩阵里，每项三个协议一格。"""
+    r = client.get(f"/report/{report_id}")
+    for iid in ("A1", "A2", "A3", "E1", "E2", "E3",
+                "I1", "I2", "I3", "L1", "L2", "L3"):
+        assert f'<span class="cmp-id">{iid}</span>' in r.text, iid
+    # 色阶类与极差列
+    assert 'class="cell s' in r.text
+    assert "维度极差" in r.text or "并列" in r.text
+
+
+def test_report_headline_states_gap(client, report_id):
+    """结论条要给出领先分值与差距集中的维度，而不只是一个总分。"""
+    r = client.get(f"/report/{report_id}")
+    assert "领先" in r.text
+    assert "差距集中在" in r.text or "不构成区分度" in r.text
 
 
 def test_report_page_has_evidence_marks(client, report_id):
