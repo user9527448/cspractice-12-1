@@ -56,32 +56,54 @@ def test_report_page_content(client, report_id):
 
 
 def test_report_has_layered_structure(client, report_id):
-    """四层信息密度：结论条 → 四维 → 逐项矩阵 → 展开依据。"""
+    """结论 → 关键发现 → 四维解读 → 逐项问答 → 改进建议。"""
     r = client.get(f"/report/{report_id}")
-    assert "排名第一" in r.text          # L0 结论条
-    assert "四维能力形态" in r.text       # L1
-    assert "逐项对比（12 项 × 3 协议）" in r.text  # L2
-    assert "判定证据" in r.text           # L3 展开面板
-    assert "评分锚点" in r.text
-    assert "要拿" in r.text and "还差" in r.text
+    assert "三条关键发现" in r.text
+    assert "能力形态" in r.text
+    assert "四个维度分别在问什么" in r.text
+    assert "逐项对比（12 项）" in r.text
+    assert "怎么补：补偿措施与回算" in r.text
+    # 展开面板仍保留原始证据与"再进一步"提示
+    assert "判定证据" in r.text
+    assert "再进一步要满足" in r.text
 
 
-def test_report_matrix_shows_all_items(client, report_id):
-    """12 项必须全部出现在矩阵里，每项三个协议一格。"""
+def test_report_uses_plain_language_not_codes(client, report_id):
+    """每一项必须有一句人话问题；A1/A2 这类编号不能当主标题用。"""
+    import re
+
     r = client.get(f"/report/{report_id}")
-    for iid in ("A1", "A2", "A3", "E1", "E2", "E3",
-                "I1", "I2", "I3", "L1", "L2", "L3"):
-        assert f'<span class="cmp-id">{iid}</span>' in r.text, iid
-    # 色阶类与极差列
-    assert 'class="cell s' in r.text
-    assert "维度极差" in r.text or "并列" in r.text
+    questions = re.findall(r'class="q-text">([^<]+)<', r.text)
+    assert len(questions) == 12, questions
+    # 问题里至少要出现这些关键词，说明确实在讲人话
+    joined = "".join(questions)
+    for kw in ("你是谁", "重放", "加密", "校验", "操作人"):
+        assert kw in joined, kw
+    # 每句都以问号结尾
+    assert all(q.strip().endswith("？") for q in questions), questions
+
+
+def test_report_shows_pips_and_answers(client, report_id):
+    """评分点与一句话答案：12 项 × 3 协议 = 36 行。"""
+    import re
+
+    r = client.get(f"/report/{report_id}")
+    # 注意 q-rows 容器也含 "q-row" 前缀，正则要卡住边界
+    rows = re.findall(r'class="q-row(?: lead)?"', r.text)
+    assert len(rows) == 36, len(rows)
+    pips = re.findall(r'class="pip"', r.text)
+    assert len(pips) == 36 * 4, len(pips)
+    # 答案是锚点文本，不能为空
+    answers = re.findall(r'class="q-ans"[^>]*>([^<]*)<', r.text)
+    assert len(answers) == 36
+    assert all(a.strip() for a in answers), answers[:5]
 
 
 def test_report_headline_states_gap(client, report_id):
-    """结论条要给出领先分值与差距集中的维度，而不只是一个总分。"""
+    """结论句要给出领先分值与共同短板，而不只是一个总分。"""
     r = client.get(f"/report/{report_id}")
     assert "领先" in r.text
-    assert "差距集中在" in r.text or "不构成区分度" in r.text
+    assert "同为 0 分" in r.text or "无法用它们区分" in r.text
 
 
 def test_report_page_has_evidence_marks(client, report_id):
