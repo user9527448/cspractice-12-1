@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}快速评测 · icsaudit{% endblock %}
+{% block body %}
+
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
+
+<div class="card">
+  <h2>上传样本，输出评分与排名</h2>
+  <form id="f" method="post" action="/analyze" enctype="multipart/form-data">
+    <label class="drop" id="drop" for="file">
+      <div style="font-size:15px;margin-bottom:6px">把 pcap / pcapng / csv / hex 拖到这里</div>
+      <div class="muted small">或点击选择文件，可多选；混合样本会自动按协议拆分。上限 {{ max_mb }} MB。</div>
+      <div id="picked" class="small" style="margin-top:10px;color:#2563eb"></div>
+      <input type="file" id="file" name="files" multiple accept=".pcap,.pcapng,.cap,.csv,.txt,.hex">
+    </label>
+    <div style="margin-top:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+      <button class="btn" type="submit">开始评测</button>
+      <button class="btn ghost" type="submit" name="preset" value="1">载入内置三协议样本</button>
+      <span class="muted small">内置样本：{{ presets|join('、') if presets else '未找到' }}</span>
+    </div>
+  </form>
+</div>
+
+<div class="row">
+  <div class="col card tight">
+    <h3 style="margin-top:0">评什么</h3>
+    <p class="muted small" style="margin:0">
+      认证、加密、完整性、可审计四个维度各 3 项，共 12 项，每项 0–4 分。
+      其中 7 项是协议设计属性（查规范基线），5 项是部署状态（由样本实测，可升可降）。
+    </p>
+  </div>
+  <div class="col card tight">
+    <h3 style="margin-top:0">怎么算</h3>
+    <p class="muted small" style="margin:0">
+      维度分 = 25 × 三项均值；综合分 = Σ 权重 × 维度分，权重由 AHP 求得（CR &lt; 0.1）。
+      全部可手算复现，不依赖黑箱模型。
+    </p>
+  </div>
+  <div class="col card tight">
+    <h3 style="margin-top:0">看什么</h3>
+    <p class="muted small" style="margin:0">
+      排名、雷达图、逐项得分与证据链、权重扰动下的排名稳健性，以及补偿措施回算。
+      支持导出 HTML / JSON / XLSX。
+    </p>
+  </div>
+</div>
+
+<script>
+const drop = document.getElementById('drop');
+const input = document.getElementById('file');
+const picked = document.getElementById('picked');
+['dragenter','dragover'].forEach(e => drop.addEventListener(e, ev => {
+  ev.preventDefault(); drop.classList.add('over');
+}));
+['dragleave','drop'].forEach(e => drop.addEventListener(e, ev => {
+  ev.preventDefault(); drop.classList.remove('over');
+}));
+drop.addEventListener('drop', ev => {
+  if (ev.dataTransfer.files.length) { input.files = ev.dataTransfer.files; show(); }
+});
+input.addEventListener('change', show);
+function show(){
+  const n = input.files.length;
+  picked.textContent = n ? ('已选 ' + n + ' 个文件：' + [...input.files].map(f => f.name).join('、')) : '';
+}
+</script>
+
+{% endblock %}

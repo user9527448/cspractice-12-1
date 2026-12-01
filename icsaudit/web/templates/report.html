@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+{% block title %}评测报告 · icsaudit{% endblock %}
+{% block body %}
+
+<div class="card tight no-print" style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap">
+  <div>
+    <strong>评测报告</strong>
+    <span class="muted small" style="margin-left:10px">{{ v.generated_at }} · 报告号 {{ rid }}</span>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <a class="btn sm ghost" href="/api/v1/reports/{{ rid }}/export?fmt=html">导出 HTML</a>
+    <a class="btn sm ghost" href="/api/v1/reports/{{ rid }}/export?fmt=json">导出 JSON</a>
+    <a class="btn sm ghost" href="/api/v1/reports/{{ rid }}/export?fmt=xlsx">导出 XLSX</a>
+    <a class="btn sm" href="/">重新评测</a>
+  </div>
+</div>
+
+<div class="card">
+  <h2>排名总览</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>#</th><th>协议</th>
+        <th class="num">认证</th><th class="num">加密</th><th class="num">完整性</th><th class="num">可审计</th>
+        <th class="num">总分</th><th class="num">规范基线</th><th class="num">置信度</th><th class="num">样本帧</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for r in v.ranking %}
+      <tr class="{{ 'first' if loop.first }}">
+        <td class="num">{{ r.rank }}</td>
+        <td><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:{{ r.color }};margin-right:7px"></span>{{ r.name }}</td>
+        <td class="num">{{ r.A }}</td>
+        <td class="num">{{ r.E }}</td>
+        <td class="num">{{ r.I }}</td>
+        <td class="num">{{ r.L }}</td>
+        <td class="num"><strong>{{ r.total }}</strong></td>
+        <td class="num muted">{{ r.spec_total }}</td>
+        <td class="num">
+          {% if r.conf < 0.4 %}<span class="tag low">{{ r.conf }}</span>{% else %}{{ r.conf }}{% endif %}
+        </td>
+        <td class="num">{{ r.frames }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small" style="margin:12px 0 0">
+    「规范基线」是不看样本、纯按协议规范算出的分数；与总分的差距反映该次部署相对协议上限的偏离。
+    {% if v.sample_files %}本次样本：{{ v.sample_files|join('、') }}。{% endif %}
+  </p>
+</div>
+
+<div class="row">
+  <div class="col card">
+    <h2>四维能力对比</h2>
+    <svg viewBox="0 0 {{ v.radar.size }} {{ v.radar.size }}" width="100%" style="max-width:400px;display:block;margin:0 auto">
+      {% for g in v.radar.rings %}
+      <polygon points="{{ g.points }}" fill="none" stroke="#eef2f7" stroke-width="1"/>
+      {% endfor %}
+      {% for a in v.radar.axes %}
+      <line x1="{{ v.radar.cx }}" y1="{{ v.radar.cy }}" x2="{{ a.x2 }}" y2="{{ a.y2 }}" stroke="#e2e8f0" stroke-width="1"/>
+      <text x="{{ a.lx }}" y="{{ a.ly }}" text-anchor="middle" font-size="12" fill="#475569">{{ a.label }}</text>
+      {% endfor %}
+      {% for p in v.radar.polys %}
+      <polygon points="{{ p.points }}" fill="{{ p.color }}" fill-opacity="0.10" stroke="{{ p.color }}" stroke-width="2" stroke-linejoin="round"/>
+      {% endfor %}
+    </svg>
+    <div style="display:flex;justify-content:center;gap:16px;margin-top:8px;flex-wrap:wrap">
+      {% for p in v.radar.polys %}
+      <span class="small"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:{{ p.color }};margin-right:5px"></span>{{ p.name }}</span>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="col card">
+    <h2>各维度得分</h2>
+    {% for d in v.dim_bars %}
+      <div style="margin-bottom:14px">
+        <div class="small" style="margin-bottom:5px">
+          <strong>{{ d.name }}</strong>
+          <span class="muted">权重 {{ d.weight }}</span>
+        </div>
+        {% for row in d.rows %}
+        <div class="metric">
+          <span class="lb" title="{{ row.name }}">{{ row.name }}</span>
+          <span class="bar" style="flex:1"><i style="width:{{ row.pct }}%;background:{{ row.color }}"></i></span>
+          <span class="vl num">{{ row.value }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card tight">
+  <strong>排名稳健性</strong>
+  <span class="muted small" style="margin-left:8px">
+    权重 ±{{ (v.robustness.perturb_pct * 100)|round|int }}% 扰动 {{ v.robustness.runs }} 次，
+    排名完全不变的比例 <strong>{{ (v.robustness.identical_rate * 100)|round(1) }}%</strong>，
+    平均 Kendall τ = <strong>{{ v.robustness.mean_kendall_tau }}</strong>。
+  </span>
+  <div class="muted small" style="margin-top:6px">
+    纯规范基线排名：{{ v.spec_order|join(' &gt; ')|safe }}
+  </div>
+</div>
+
+<h2 style="margin:26px 0 4px;border:0;padding:0;font-size:16px">逐协议明细</h2>
+<p class="muted small" style="margin:0 0 10px">每项标注「依据」：<span class="tag s">实测</span> 表示由样本算得，<span class="tag f">规范</span> 表示由协议规范判定。展开可见证据链。</p>
+
+{% for p in v.protocols %}
+<details {% if loop.first %}open{% endif %}>
+  <summary>
+    {{ p.name }}
+    <span class="num" style="color:#2563eb">{{ p.total }} 分</span>
+    <span class="muted small" style="font-weight:400;margin-left:10px">
+      规范基线 {{ p.spec_total }} · 置信度 {{ p.conf }} · 样本 {{ p.frames }} 帧
+    </span>
+  </summary>
+  <div class="body">
+    {% if p.notes %}
+      <div class="alert" style="background:#fffbeb;border-color:#fde68a;color:#92400e">
+        {{ p.notes|join('；') }}
+      </div>
+    {% endif %}
+
+    <table>
+      <thead>
+        <tr><th>项</th><th>指标</th><th class="num">得分</th><th class="num">规范</th><th>依据</th><th class="num">置信</th><th>证据</th></tr>
+      </thead>
+      <tbody>
+      {% for d in p.dims %}
+        {% for i in d['items'] %}
+        <tr>
+          <td class="num">{{ i.id }}</td>
+          <td>{{ i.name }}</td>
+          <td class="num"><strong>{{ i.score }}</strong></td>
+          <td class="num muted">{{ i.spec }}</td>
+          <td>
+            {% if i.basis == 'sample' %}<span class="tag s">实测</span>
+            {% else %}<span class="tag f">规范</span>{% endif %}
+          </td>
+          <td class="num">{% if i.conf < 0.4 %}<span class="tag low">{{ i.conf }}</span>{% else %}{{ i.conf }}{% endif %}</td>
+          <td class="small">{{ i.evidence|join('；') }}</td>
+        </tr>
+        {% endfor %}
+      {% endfor %}
+      </tbody>
+    </table>
+
+    <h3>补偿措施与回算</h3>
+    {% if p.advice.singles %}
+    <table>
+      <thead><tr><th>措施</th><th class="num">成本</th><th class="num">补偿后</th><th class="num">提升</th><th>残余风险</th></tr></thead>
+      <tbody>
+      {% for m in p.advice.singles %}
+        <tr>
+          <td>{{ m.name }}<div class="muted small">{{ m.basis }}</div></td>
+          <td class="num">{{ m.cost }}</td>
+          <td class="num">{{ m.after }}</td>
+          <td class="num" style="color:#059669">+{{ m.delta }}</td>
+          <td class="small muted">{{ m.residual_risk|join('；') }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% if p.advice.recommended_combo %}
+      {% set c = p.advice.recommended_combo %}
+      <p class="small" style="margin:12px 0 0;padding:10px 14px;background:#eff6ff;border-radius:8px">
+        <strong>推荐组合：{{ c.combo_name }}</strong>
+        （{{ c.scenario }}）：
+        {{ c.before }} → <strong>{{ c.after }}</strong> 分，提升 <strong>+{{ c.delta }}</strong>。
+        含措施：{{ c.measures|map(attribute='name')|join('、') }}。
+      </p>
+    {% endif %}
+    {% else %}
+      <p class="muted small">该协议暂无匹配的补偿措施。</p>
+    {% endif %}
+  </div>
+</details>
+{% endfor %}
+
+<div class="card tight">
+  <h2 style="margin-bottom:10px">方法与局限</h2>
+  <p class="muted small" style="margin:0">
+    维度分 = 25 × 三项均值，综合分 = Σ 权重 × 维度分，权重由 AHP 判断矩阵求得
+    （认证 {{ v.weights.A }} / 加密 {{ v.weights.E }} / 完整性 {{ v.weights.I }} / 可审计 {{ v.weights.L }}，
+    CR = {{ v.ahp.cr }}，通过一致性检验）。
+    局限：样本为结构忠实的合成流量，未与真实设备抓包交叉验证；采用被动分析，阻抗重放依据序号连续性与确认行为静态推断。
+  </p>
+</div>
+
+{% endblock %}

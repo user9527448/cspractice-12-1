@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}单帧速判 · icsaudit{% endblock %}
+{% block body %}
+
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
+
+<div class="card">
+  <h2>粘贴一帧十六进制报文，识别协议并解析字段</h2>
+  <form method="post" action="/frame">
+    <textarea name="payload" placeholder="例：00 01 00 00 00 06 01 03 00 00 00 0A&#10;也可去掉空格：00010000000601030000000A">{{ hex }}</textarea>
+    <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap">
+      <button class="btn" type="submit">解析</button>
+      <button class="btn ghost" type="button" onclick="fillSample()">填入示例</button>
+    </div>
+  </form>
+  <p class="muted small" style="margin:12px 0 0">
+    现场只给几帧裸报文时用这个。识别采用端口 + 深度特征双判据，改端口的流量也能认出来。
+  </p>
+</div>
+
+{% if result %}
+<div class="card">
+  <h2>识别结果</h2>
+  <table style="max-width:640px">
+    <tbody>
+      <tr><th style="width:120px">协议</th>
+        <td>{% if result.protocol %}<strong>{{ result.protocol }}</strong>{% else %}<span class="tag low">未识别</span>{% endif %}</td></tr>
+      <tr><th>置信度</th><td class="num">{{ result.confidence }}</td></tr>
+      <tr><th>判定依据</th><td class="small">{{ result.reason }}</td></tr>
+      <tr><th>报文长度</th><td class="num">{{ result.length }} 字节</td></tr>
+      <tr><th>十六进制</th><td class="num small" style="word-break:break-all">{{ result.hex }}</td></tr>
+      {% if result.scores %}
+      <tr><th>各协议特征分</th><td class="num small">
+        {% for k, s in result.scores.items() %}{{ k }}={{ s }}{% if not loop.last %} · {% endif %}{% endfor %}
+      </td></tr>
+      {% endif %}
+    </tbody>
+  </table>
+
+  {% if result.error %}
+    <div class="alert" style="margin-top:14px">字段解析失败：{{ result.error }}</div>
+  {% endif %}
+
+  {% if result.fields %}
+  <h3>字段解析</h3>
+  <table>
+    <thead><tr><th style="width:180px">字段</th><th>取值</th></tr></thead>
+    <tbody>
+    {% for k, val in result.fields.items() %}
+      <tr><td class="num small">{{ k }}</td><td class="num small">{{ val }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card tight">
+  <h3 style="margin-top:0">三类报文的起始特征</h3>
+  <table>
+    <thead><tr><th>协议</th><th>端口</th><th>判据</th></tr></thead>
+    <tbody>
+      <tr><td>Modbus/TCP</td><td class="num">502</td><td class="small">MBAP 第 3–4 字节为 0x0000（协议标识），长度字段自洽，功能码合法</td></tr>
+      <tr><td>S7comm</td><td class="num">102</td><td class="small">TPKT 以 03 00 开头，COTP 为 E0/D0/F0，DT 帧第 8 字节为 0x32</td></tr>
+      <tr><td>IEC 104</td><td class="num">2404</td><td class="small">起始符 0x68，第 2 字节等于总长减 2，控制域首字节判定 I/S/U 格式</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<script>
+function fillSample(){
+  const box = document.querySelector('textarea[name=payload]');
+  box.value = '68 0E 00 00 00 00 0D 01 03 00 01 00 07 00 00 00 00';
+  box.focus();
+}
+</script>
+
+{% endblock %}

@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}系统信息 · icsaudit{% endblock %}
+{% block body %}
+
+<div class="row">
+  <div class="col card">
+    <h2>运行环境</h2>
+    <table>
+      <tbody>
+        <tr><th style="width:130px">工具版本</th><td class="num">{{ version }}</td></tr>
+        <tr><th>Python</th><td class="num">{{ python }}</td></tr>
+        <tr><th>平台</th><td>{{ platform }}</td></tr>
+        <tr><th>访问端口</th><td class="num">{{ port }}</td></tr>
+        <tr><th>上传上限</th><td class="num">{{ max_mb }} MB</td></tr>
+        <tr><th>数据目录</th><td class="num small" style="word-break:break-all">{{ data_dir }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="col card">
+    <h2>AHP 权重与一致性</h2>
+    <table>
+      <thead><tr><th>维度</th><th class="num">权重</th></tr></thead>
+      <tbody>
+        {% for k, w in ahp.weights.items() %}
+        <tr><td>{{ {'A':'认证','E':'加密','I':'完整性','L':'可审计'}[k] }}</td>
+            <td class="num">{{ w|round(4) }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted small" style="margin:12px 0 0">
+      λmax = {{ ahp.lambda_max|round(4) }}，CI = {{ ahp.ci|round(4) }}，CR = <strong>{{ ahp.cr|round(4) }}</strong>
+      {% if ahp.consistent %}<span class="tag s">通过</span>{% else %}<span class="tag low">未通过</span>{% endif %}
+      （CR &lt; 0.1 判定为可接受）
+    </p>
+  </div>
+</div>
+
+<div class="card">
+  <h2>指标体系全表（12 项）</h2>
+  {% for dim in rubric.dimensions %}
+  <h3>{{ dim.id }} {{ dim.name }} <span class="muted small" style="font-weight:400">权重 {{ ahp.weights[dim.id]|round(3) }}</span></h3>
+  <p class="muted small" style="margin:0 0 8px">{{ dim.intro }}</p>
+  <table>
+    <thead><tr><th style="width:52px">编号</th><th style="width:150px">指标</th><th style="width:64px">方式</th><th>评分锚点</th></tr></thead>
+    <tbody>
+    {% for item in dim['items'] %}
+      <tr>
+        <td class="num">{{ item.id }}</td>
+        <td>{{ item.name }}</td>
+        <td>{% if item.observable %}<span class="tag s">实测</span>{% else %}<span class="tag f">规范</span>{% endif %}</td>
+        <td class="small">
+          {% for k, txt in (item.anchor or {}).items() %}
+            <div><strong>{{ k }}</strong> {{ txt }}</div>
+          {% endfor %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endfor %}
+</div>
+
+<div class="card">
+  <h2>三协议规范基线</h2>
+  <table>
+    <thead>
+      <tr><th style="width:52px">编号</th>
+      {% for k, p in spec.protocols.items() %}<th class="num">{{ p.short }}</th>{% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+    {% for item in rubric.dimensions[0]['items'] + rubric.dimensions[1]['items'] + rubric.dimensions[2]['items'] + rubric.dimensions[3]['items'] %}
+      <tr>
+        <td class="num">{{ item.id }}</td>
+        {% for k, p in spec.protocols.items() %}
+        <td class="num">{{ p['items'][item.id].score }}</td>
+        {% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small" style="margin:12px 0 0">
+    标注 <strong>verify</strong> 的条目标记为"依据二手资料给出、尚未逐条比对规范原文"，属已知局限。
+  </p>
+</div>
+
+<div class="card">
+  <h2>已知局限</h2>
+  <ol class="small" style="margin:0;padding-left:20px;color:#475569">
+    <li>样本为结构忠实的合成流量，字段布局与序号语义按规范构造，但不是真实设备抓包，未与公开真实 pcap 交叉验证。</li>
+    <li>采用被动分析，不做主动发包探测；抗重放能力依据报文序号的连续性与确认行为静态推断。</li>
+    <li>仅覆盖 Modbus/TCP、S7comm、IEC 60870-5-104；S7comm-plus 与 Modbus RTU over TCP 未覆盖。</li>
+    <li>规范基线中标 <code>verify: true</code> 的条目尚待比对规范原文复核。</li>
+  </ol>
+</div>
+
+{% endblock %}
