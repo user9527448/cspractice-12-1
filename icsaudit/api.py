@@ -25,7 +25,9 @@ from fastapi.templating import Jinja2Templates
 
 from . import __version__, config, db
 from .core import analyze, profile, recommend, scoring
+from .core import archive as archive_mod
 from .core.model import Comparison
+from .range import runner as range_runner
 from .web import charts, compare
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "web" / "templates"
@@ -54,6 +56,7 @@ app = FastAPI(
 _STORE: OrderedDict[str, dict] = OrderedDict()
 _LOCK = threading.Lock()
 MAX_STORED = 20
+ARCHIVE_DIR = config.ROOT / "var" / "archives"
 
 
 def _put(rid: str, payload: dict) -> None:
@@ -194,6 +197,14 @@ def _run_analysis(
         except Exception as exc:  # noqa: BLE001 - 归档失败不阻断出报告
             meta["db_error"] = str(exc)
 
+    # 落档案：可留档、可复现的前提
+    try:
+        arc = archive_mod.write(cmp, [Path(p) for p in paths], ARCHIVE_DIR,
+                                label=sample_names[0] if sample_names else "")
+        meta["archive_id"] = arc.name
+    except Exception as exc:  # noqa: BLE001 - 档案失败不影响出报告
+        meta["archive_error"] = str(exc)
+
     _put(rid, {"cmp": cmp, "created": datetime.now(), **meta})
     return rid, cmp
 
@@ -320,6 +331,8 @@ def page_report(request: Request, rid: str):
             "project": proj,
             "prev_id": payload.get("prev_id"),
             "db_error": payload.get("db_error") or "",
+            "archive_id": payload.get("archive_id"),
+            "archive_error": payload.get("archive_error") or "",
             "rubric_version": db.rubric_version(),
         },
     )
@@ -394,6 +407,79 @@ def page_compare(request: Request, base: str = "", target: str = ""):
         raise HTTPException(status_code=404, detail="测评记录不存在")
     return templates.TemplateResponse(
         request, "compare.html", {"active": "projects", "d": data}
+    )
+
+
+@app.get("/api/v1/reports/{rid}/archive")
+def api_archive(rid: str):
+    """把档案包打包成 zip 下载。"""
+    import io as _io
+    import zipfile
+
+    payload = _get(rid)
+    aid = payload.get("archive_id")
+    if not aid:
+        raise HTTPException(status_code=404, detail="本次评测没有生成档案包")
+    root = ARCHIVE_DIR / aid
+    if not root.exists():
+        raise HTTPException(status_code=404, detail="档案包已不存在")
+
+    buf = _io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for f in sorted(root.rglob("*")):
+            if f.is_file():
+                zf.write(f, f.relative_to(ARCHIVE_DIR))
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{aid}.zip"'},
+    )
+
+
+@app.get("/verify/{aid}", response_class=HTMLResponse)
+def page_verify(request: Request, aid: str):
+    root = ARCHIVE_DIR / aid
+    if not root.exists():
+        raise HTTPException(status_code=404, detail="档案包不存在")
+    try:
+        res = archive_mod.verify(root)
+    except Exception as exc:  # noqa: BLE001
+        res = {"ok": False, "reason": f"复现失败：{exc}"}
+    return templates.TemplateResponse(
+        request, "verify.html", {"active": "analyze", "aid": aid, "r": res}
+    )
+
+
+@app.get("/range", response_class=HTMLResponse)
+def page_range(request: Request):
+    from .range import scenario as scenario_mod
+
+    sc, _bind = scenario_mod.load_scenario("pumpstation")
+    attacks = scenario_mod.load_attacks("pumpstation")
+    return templates.TemplateResponse(
+        request,
+        "range.html",
+        {"active": "range", "sc": sc, "attacks": attacks, "result": None,
+         "archive_ok": True},
+    )
+
+
+@app.post("/range", response_class=HTMLResponse)
+def do_range(request: Request, protocol: str = Form(default="modbus")):
+    from .range import scenario as scenario_mod
+
+    sc, _bind = scenario_mod.load_scenario("pumpstation")
+    attacks = scenario_mod.load_attacks("pumpstation")
+    try:
+        result = range_runner.run("pumpstation", protocol)
+        error = None
+    except Exception as exc:  # noqa: BLE001
+        result, error = None, str(exc)
+    return templates.TemplateResponse(
+        request,
+        "range.html",
+        {"active": "range", "sc": sc, "attacks": attacks,
+         "result": result, "protocol": protocol, "error": error},
     )
 
 

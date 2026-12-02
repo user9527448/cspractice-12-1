@@ -29,9 +29,18 @@
   <span class="sep">|</span>
   <a class="btn sm ghost" href="/compare?base={{ prev_id }}&target={{ aid }}">与上次测评对比</a>
   {% endif %}
+  {% if archive_id %}
+  <span class="sep">|</span>
+  <a class="btn sm ghost" href="/api/v1/reports/{{ rid }}/archive">下载档案包</a>
+  <a class="btn sm ghost" href="/verify/{{ archive_id }}">复现校验</a>
+  {% endif %}
   {% if db_error %}
   <span class="sep">|</span>
   <span style="color:#b45309">未归档：{{ db_error }}</span>
+  {% endif %}
+  {% if archive_error %}
+  <span class="sep">|</span>
+  <span style="color:#b45309">档案生成失败：{{ archive_error }}</span>
   {% endif %}
 </div>
 {% endif %}

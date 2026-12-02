@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}复现校验 · icsaudit{% endblock %}
+{% block body %}
+
+<div class="card tight">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+    <div>
+      <h2 style="margin:0 0 4px">复现校验</h2>
+      <div class="muted small">档案 {{ aid }}</div>
+    </div>
+    <a class="btn sm ghost" href="/">返回评测</a>
+  </div>
+</div>
+
+{% if r.reason %}
+<div class="alert">{{ r.reason }}</div>
+{% endif %}
+
+<div class="card">
+  <h2>结论</h2>
+  {% if r.ok %}
+    <p style="font-size:15px;margin:0 0 6px;color:#047857;font-weight:600">复现一致</p>
+    <p class="muted small" style="margin:0">
+      用档案内的样本重新计算，总分、维度分与每条证据的数值全部吻合。
+      这说明该结论不是"相信出来的"，而是可以自己重算一遍的。
+    </p>
+  {% else %}
+    <p style="font-size:15px;margin:0 0 6px;color:#b91c1c;font-weight:600">复现存在差异</p>
+    <p class="muted small" style="margin:0">
+      重算结果与档案记录不一致。可能原因：样本被改动、规则版本变更、工具版本变更。
+    </p>
+  {% endif %}
+</div>
+
+{% if r.score_diffs %}
+<div class="card">
+  <h2>分数差异</h2>
+  <table>
+    <thead><tr><th>协议</th><th>类型</th><th class="num">档案值</th><th class="num">重算值</th></tr></thead>
+    <tbody>
+    {% for d in r.score_diffs %}
+      <tr>
+        <td>{{ d.protocol }}</td>
+        <td>{{ '总分' if d.kind == 'total' else ('维度 ' ~ d.dim if d.kind == 'dim' else d.kind) }}</td>
+        <td class="num">{{ d.saved }}</td>
+        <td class="num">{{ d.fresh }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+{% if r.evidence_diff and not r.evidence_diff.identical %}
+<div class="card">
+  <h2>证据差异</h2>
+  <p class="small">
+    仅档案中存在 {{ r.evidence_diff.only_in_base|length }} 条；
+    仅重算存在 {{ r.evidence_diff.only_in_target|length }} 条；
+    数值变化 {{ r.evidence_diff.changed|length }} 条。
+  </p>
+  {% if r.evidence_diff.changed %}
+  <table>
+    <thead><tr><th>证据</th><th>指标</th><th>变化</th></tr></thead>
+    <tbody>
+    {% for c in r.evidence_diff.changed[:12] %}
+      <tr><td class="num small">{{ c.id }}</td><td>{{ c.item }}</td>
+          <td class="small">{{ c.delta }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card tight">
+  <h2 style="margin-bottom:10px">档案信息</h2>
+  <table style="max-width:720px">
+    <tbody>
+      <tr><th style="width:130px">工具版本</th><td class="num">{{ r.tool_version }}</td></tr>
+      <tr><th>规则版本</th><td class="num">v{{ r.rubric_version }}</td></tr>
+      <tr><th>样本</th><td class="small">{{ (r.samples or [])|join('、') or '（未保存样本，无法重算）' }}</td></tr>
+    </tbody>
+  </table>
+</div>
+
+{% endblock %}

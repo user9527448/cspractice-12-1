@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}场景靶场 · icsaudit{% endblock %}
+{% block body %}
+
+{% if error %}<div class="alert">执行失败：{{ error }}</div>{% endif %}
+
+<div class="card">
+  <h2>{{ sc.name }}</h2>
+  <p class="muted small" style="margin:-6px 0 12px">{{ sc.brief }}</p>
+  <table style="max-width:820px">
+    <thead><tr><th>工艺变量</th><th>含义</th><th class="num">初始值</th></tr></thead>
+    <tbody>
+    {% for v in sc.vars %}
+      <tr>
+        <td class="num">{{ v.id }}</td>
+        <td>{{ v.name }}</td>
+        <td class="num">{{ v.init }}{{ v.unit }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small" style="margin:12px 0 0">
+    告警规则：{% for a in sc.alarms %}{{ a.text }}{% if not loop.last %}；{% endif %}{% endfor %}
+  </p>
+</div>
+
+<div class="card">
+  <h2>攻击用例库（{{ attacks|length }} 条）</h2>
+  <p class="muted small" style="margin:-6px 0 10px">
+    用例按工艺语义定义，执行时才翻译成各协议报文。每条标注对应的真实攻击事件。
+  </p>
+  <table>
+    <thead><tr><th class="num" style="width:64px">编号</th><th>用例</th><th>类别</th><th>来源</th></tr></thead>
+    <tbody>
+    {% for a in attacks %}
+      <tr>
+        <td class="num">{{ a.id }}</td>
+        <td>{{ a.name }}<div class="muted small">{{ a.intent }}</div></td>
+        <td class="small">{{ a.category_name }}</td>
+        <td class="small muted">{{ a.source }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>执行测评</h2>
+  <div class="alert" style="background:#fffbeb;border-color:#fde68a;color:#92400e">
+    会向本机仿真从站下发真实报文。只应在自己的靶场环境执行，不要指向生产设备。
+  </div>
+  <form method="post" action="/range" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+    <span class="small muted">被测协议</span>
+    <select name="protocol" class="input" style="max-width:200px">
+      <option value="modbus">Modbus/TCP</option>
+      <option value="iec104">IEC 60870-5-104</option>
+      <option value="s7comm">S7comm</option>
+    </select>
+    <button class="btn" type="submit">开始攻击测试</button>
+  </form>
+</div>
+
+{% if result %}
+<div class="card">
+  <h2>结果：{{ protocol }}</h2>
+  <div class="meta-band">
+    <span>基线液位 <b>{{ result.baseline.level }}%</b></span>
+    <span class="sep">|</span>
+    <span>基线告警 <b>{{ result.baseline.alarms|length }}</b> 条</span>
+    <span class="sep">|</span>
+    <span>正常流程 <b>{{ result.baseline.operations|length }}</b> 步</span>
+  </div>
+
+  <table>
+    <thead><tr><th class="num" style="width:64px">编号</th><th>用例</th><th>类别</th><th>结果</th><th>说明</th></tr></thead>
+    <tbody>
+    {% for o in result.outcomes %}
+      <tr>
+        <td class="num">{{ o.id }}</td>
+        <td>{{ o.name }}</td>
+        <td class="small">{{ o.category_name }}</td>
+        <td>
+          {% if o.skipped %}<span class="tag f">不适用</span>
+          {% elif o.success %}<span class="tag low">得手</span>
+          {% else %}<span class="tag s">被拒</span>{% endif %}
+        </td>
+        <td class="small">{{ o.detail }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <h3>折算指标</h3>
+  <table style="max-width:520px">
+    <thead><tr><th>指标</th><th class="num">得分</th><th>依据</th></tr></thead>
+    <tbody>
+    {% for iid, info in result.indicators.items() %}
+      <tr>
+        <td>{{ iid }}</td>
+        <td class="num"><strong>{{ info.score }}</strong></td>
+        <td class="small">{{ info.detail }}（攻击成功率 {{ info.success_rate }}）</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small" style="margin:12px 0 0">
+    协议层：接受写入 {{ result.robustness.writes_accepted }} 次，
+    拒绝异常请求 {{ result.robustness.rejected }} 次，
+    鉴权 {{ result.robustness.auth_required }} 次。
+  </p>
+</div>
+{% endif %}
+
+{% endblock %}

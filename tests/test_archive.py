@@ -99,3 +99,47 @@ def test_evidence_diff_detects_change():
     d = evidence.diff([a], [b])
     assert d["identical"] is False
     assert d["changed"][0]["delta"]["score"] == [2, 1]
+
+
+# ------------------------------------------------------------------ Web 集成
+
+
+def test_web_archive_download_and_verify(tmp_path, monkeypatch):
+    """报告页应能下载档案、并跳转到复现校验页。"""
+    from fastapi.testclient import TestClient
+
+    from icsaudit import api as api_mod
+
+    monkeypatch.setattr(api_mod, "ARCHIVE_DIR", tmp_path / "archives")
+    client = TestClient(api_mod.app)
+
+    r = client.post("/analyze", data={"preset": "1"}, follow_redirects=False)
+    rid = r.headers["location"].rsplit("/", 1)[-1]
+    page = client.get(f"/report/{rid}")
+    assert page.status_code == 200
+    assert "下载档案包" in page.text
+
+    z = client.get(f"/api/v1/reports/{rid}/archive")
+    assert z.status_code == 200
+    assert z.headers["content-type"] == "application/zip"
+
+    import re
+
+    m = re.search(r"/verify/([A-Za-z0-9\-]+)", page.text)
+    assert m, "报告页应提供复现校验入口"
+    v = client.get(f"/verify/{m.group(1)}")
+    assert v.status_code == 200
+    assert "复现一致" in v.text
+
+
+def test_web_range_runs_three_protocols(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from icsaudit import api as api_mod
+
+    client = TestClient(api_mod.app)
+    assert client.get("/range").status_code == 200
+    for proto in ("modbus", "iec104", "s7comm"):
+        r = client.post("/range", data={"protocol": proto})
+        assert r.status_code == 200, proto
+        assert "折算指标" in r.text, proto
