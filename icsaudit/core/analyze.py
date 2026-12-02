@@ -5,13 +5,16 @@ from __future__ import annotations
 from pathlib import Path
 
 from .. import config
-from . import adapters, detect, recommend, scoring
+from . import adapters, detect, generic, profile, recommend, scoring
 from . import features as feat_mod
 from .model import Comparison, Frame, ProtocolReport, now_iso
 
 
 def _display_name(key: str) -> str:
-    return config.spec_kb()["protocols"][key]["display_name"]
+    prof = profile.by_id().get(key)
+    if prof:
+        return prof.name
+    return (config.spec_kb().get("protocols", {}).get(key) or {}).get("display_name", key)
 
 
 def analyze_frames(frames: list[Frame], sample_files: list[str] | None = None,
@@ -22,27 +25,45 @@ def analyze_frames(frames: list[Frame], sample_files: list[str] | None = None,
 
     result = detect.classify(frames)
 
+    # 协议清单来自画像文件，不写死在代码里——加协议只改 YAML
     reports: dict[str, ProtocolReport] = {}
-    for key in config.PROTOCOLS:
-        f = feat_mod.build(key, result)
+    for prof in profile.load():
+        f = feat_mod.build(prof.id, result)
         n = f.get("n_frames", 0) + f.get("n_tls_frames", 0)
-        reports[key] = scoring.build_report(
-            key=key,
-            display_name=_display_name(key),
+        reports[prof.id] = scoring.build_report(
+            key=prof.id,
+            display_name=prof.name,
             features=f,
             weights=w,
             has_sample=n > 0,
             frames_total=n,
         )
 
+    # 完全认不出的流量：仍然出报告，只是只能给结构层可测的几项
+    recognized = sum(
+        len(v) for v in result.by_protocol.values()
+    ) + sum(len(v) for v in result.raw_protocols.values())
+    if len(result.unknown) >= 5 and len(result.unknown) >= recognized:
+        feats = generic.infer(result.unknown)
+        reports["unknown"] = scoring.build_report(
+            key="unknown",
+            display_name="未识别协议",
+            features=feats,
+            weights=w,
+            has_sample=True,
+            frames_total=len(result.unknown),
+        )
+
+    # 只排本次真正提供了样本的协议；没样本的按规范基线算出来但混进排名会误导
+    ranked = [k for k, r in reports.items() if r.frames_total > 0] or list(reports)
     ranking = sorted(
-        ((k, r.total) for k, r in reports.items()), key=lambda kv: (-kv[1], kv[0])
+        ((k, reports[k].total) for k in ranked), key=lambda kv: (-kv[1], kv[0])
     )
     spec_ranking = sorted(
-        ((k, r.spec_total) for k, r in reports.items()), key=lambda kv: (-kv[1], kv[0])
+        ((k, reports[k].spec_total) for k in ranked), key=lambda kv: (-kv[1], kv[0])
     )
 
-    dim_scores = {k: {d.id: d.score for d in r.dimensions} for k, r in reports.items()}
+    dim_scores = {k: {d.id: d.score for d in reports[k].dimensions} for k in ranked}
     robust = scoring.robustness(dim_scores, w)
 
     return Comparison(

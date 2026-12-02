@@ -1,0 +1,61 @@
+version: "1.0"
+
+note: >
+  协议识别与解析的声明式描述。新增一个协议 = 在 protocols 里加一条 +
+  在 spec_kb.yaml 里加能力画像，**不需要改任何 Python 代码**。
+  没有专用解析器的协议会自动走通用结构推断（generic.py）。
+
+  这正是"测评体系"与"三个协议的工具"的区别：
+  体系定义的是指标与判定方法，协议只是被代入的对象。
+
+threshold: 0.60
+
+protocols:
+  - id: modbus
+    name: Modbus/TCP
+    short: Modbus
+    transport: tcp
+    ports: [502]
+    parser: modbus
+    signature:
+      - {op: equals, offset: 2, value: "0000", weight: 0.5, note: "MBAP 协议标识=0"}
+      - {op: length_match, offset: 4, size: 2, endian: big, adjust: 6, tol: 1,
+         weight: 0.3, required: true, note: "长度字段自洽（必要条件）"}
+      - {op: in_range, offset: 7, low: 1, high: 255, weight: 0.2, note: "功能码在合法区间"}
+
+  - id: s7comm
+    name: S7comm (ISO-TSAP / RFC1006)
+    short: S7comm
+    transport: tcp
+    ports: [102]
+    parser: s7comm
+    signature:
+      - {op: equals, offset: 0, value: "03", weight: 0.4, note: "TPKT v3"}
+      - {op: length_match, offset: 2, size: 2, endian: big, adjust: 0, tol: 0,
+         weight: 0.2, note: "TPKT 长度自洽"}
+      - {op: equals, offset: 5, value: "f0", weight: 0.2, note: "COTP DT"}
+      - {op: equals, offset: 7, value: "32", weight: 0.2, note: "S7 协议标识 0x32",
+         when: [{offset: 5, value: "f0"}]}
+
+  - id: iec104
+    name: IEC 60870-5-104
+    short: IEC 104
+    transport: tcp
+    ports: [2404]
+    parser: iec104
+    signature:
+      - {op: equals, offset: 0, value: "68", weight: 0.4, note: "起始符 0x68"}
+      - {op: length_match, offset: 1, size: 1, endian: big, adjust: 2, tol: 0,
+         weight: 0.3, required: true, note: "APDU 长度自洽（必要条件）"}
+      - {op: mask_in, offset: 2, mask: 3, values: [0, 1, 3], weight: 0.2,
+         note: "控制域格式合法（I/S/U）"}
+
+  - id: dnp3
+    name: DNP3
+    short: DNP3
+    transport: tcp
+    ports: [20000]
+    parser: ""
+    signature:
+      - {op: equals, offset: 0, value: "0564", weight: 0.9, note: "起始字节 0x0564"}
+      - {op: in_range, offset: 2, low: 5, high: 255, weight: 0.1, note: "长度字段合理"}

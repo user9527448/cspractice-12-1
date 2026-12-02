@@ -285,3 +285,92 @@ protocols:
           不给 4 分是因为时标为按类型可选，并非所有 ASDU 都带。
         source: "IEC 60870-5-101 CP56Time2a 定义"
         verify: false
+
+  # ── 扩展协议：只新增画像，不改一行代码 ─────────────────────────────
+  # 这一段用来验证"体系可扩展"：DNP3 与前三者共用同一套 12 项指标，
+  # 但它的完整性明显更强——链接层每 16 字节一个 CRC-16，是四者中唯一
+  # 具备报文级校验字段的协议。这条差异正是指标体系应该抓出来的东西。
+  dnp3:
+    display_name: "DNP3"
+    short: "DNP3"
+    ports: [20000]
+    references:
+      - "IEEE 1815-2012 (DNP3)"
+      - "DNP3 Secure Authentication v5（可选扩展，不计入原生能力）"
+    items:
+      A1:
+        score: 0
+        rationale: >
+          协议层无认证。DNP3 Secure Authentication（SAv2/SAv5）是可选扩展，
+          需在应用层额外交换挑战与 MAC；原生帧里没有身份字段。
+        source: "IEEE 1815 应用层；SA 见 1815 附录"
+        verify: false
+      A2:
+        score: 0
+        rationale: "原生无凭据；未启用 SA 时任何主站均可下发直接操作。"
+        source: "同上"
+        verify: false
+      A3:
+        score: 0
+        rationale: >
+          直接操作、选择-执行等控制类报文无鉴权前置，受保护比例为 0。
+        source: "IEEE 1815 对象组 12（CROB）"
+        verify: false
+      E1:
+        score: 0
+        rationale: >
+          原生不加密。SAv5 只提供报文认证，不提供机密性；要加密需叠加 TLS，
+          属外部手段而非协议能力。
+        source: "IEEE 1815；SA 规范"
+        verify: false
+      E2:
+        score: 0
+        rationale: "原生部署明文，加密报文占比 0。"
+        source: "—"
+        verify: false
+      E3:
+        score: 0
+        rationale: "SA 扩展中有密钥管理，但原生协议层无证书与密钥协商。"
+        source: "—"
+        verify: false
+      I1:
+        score: 2
+        rationale: >
+          链接层每 16 字节数据块附一个 CRC-16，覆盖帧头与载荷——这是另外三个
+          协议都没有的能力。但 CRC 是检错码不是密码学校验，可被合法重算，
+          故只给 2 分，不到 4 分。
+        source: "IEEE 1815 链接层帧格式（CRC 分块）"
+        verify: false
+      I2:
+        score: 2
+        rationale: >
+          链路层有 16 位帧计数（可检出重复帧），应用层有 16 位序号，
+          但均无密码学绑定，攻击者可自行构造合法序号，故止于 2 分。
+        source: "IEEE 1815 链接层控制字节；应用层 APDU 序号"
+        verify: false
+      I3:
+        score: 3
+        rationale: >
+          CRC 覆盖传输方向上的每一块（含帧头），完整性覆盖达到"头+载荷"，
+          是四协议中最完整的。不给 4 分因为无密码学保护。
+        source: "同上"
+        verify: false
+      L1:
+        score: 0
+        rationale: "无操作主体标识，仅能定位到链路地址（源/目的各 2 字节）。"
+        source: "IEEE 1815 链接层地址域"
+        verify: false
+      L2:
+        score: 2
+        rationale: >
+          功能码 + 对象组/变体 + IIN（内部指示）可解析，语义较清晰，
+          但缺少 104 那样的"传送原因"字段。
+        source: "IEEE 1815 应用层功能码与 IIN"
+        verify: false
+      L3:
+        score: 2
+        rationale: >
+          应用层序号与链路帧计数提供时序基础，事件类对象可带 48 位时标，
+          但时标非强制，且无统一会话状态机。
+        source: "IEEE 1815 事件时标"
+        verify: false

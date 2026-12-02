@@ -152,7 +152,8 @@ def test_api_health(client):
     assert r.status_code == 200
     body = r.json()
     assert body["status"] == "ok"
-    assert len(body["protocols"]) == 3
+    # 协议来自画像文件，允许扩展；这里只要求覆盖到三种必做协议
+    assert {"modbus", "s7comm", "iec104"} <= set(body["protocols"])
     assert body["version"]
 
 
@@ -185,7 +186,8 @@ def test_api_report_json(client, report_id):
     assert r.status_code == 200
     body = r.json()
     assert [x["key"] for x in body["ranking"]] == ["iec104", "s7comm", "modbus"]
-    assert len(body["protocols"]) == 3
+    # 画像里可能注册了更多协议，这里只要求覆盖到本次用到的三种
+    assert {"modbus", "s7comm", "iec104"} <= set(body["protocols"])
 
 
 def test_api_report_not_found(client):

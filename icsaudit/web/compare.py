@@ -74,7 +74,7 @@ def build(cmp) -> dict:
     protocols = []
     for k in order:
         r = cmp.reports[k]
-        dims = {d.id: round(d.score, 1) for d in r.dimensions}
+        dims = {d.id: (round(d.score, 1) if d.score is not None else None) for d in r.dimensions}
         protocols.append(
             {
                 "key": k,
@@ -82,6 +82,9 @@ def build(cmp) -> dict:
                 "full": r.display_name,
                 "color": PROTOCOL_COLORS.get(k, "#334155"),
                 "total": round(r.total, 2),
+                "coverage": round(r.coverage, 3),
+                "known": r.known_items,
+                "partial": r.coverage < 0.999,
                 "dims": dims,
                 "frames": r.frames_total,
                 "conf": round(r.confidence, 2),
@@ -125,7 +128,7 @@ def build(cmp) -> dict:
             all_items.append({**card, "dim": dim_name})
 
         dim_scores = [{"key": p["key"], "name": p["name"], "color": p["color"],
-                       "value": p["dims"][dim_id]} for p in protocols]
+                       "value": p["dims"].get(dim_id) or 0.0} for p in protocols]
         vals = [d["value"] for d in dim_scores]
         driver = max(items, key=lambda x: x["delta"]) if items else None
         groups.append(

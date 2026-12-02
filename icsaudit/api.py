@@ -24,7 +24,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.templating import Jinja2Templates
 
 from . import __version__, config, db
-from .core import analyze, recommend, scoring
+from .core import analyze, profile, recommend, scoring
 from .core.model import Comparison
 from .web import charts, compare
 
@@ -455,7 +455,8 @@ def api_health():
         "status": "ok",
         "version": __version__,
         "python": platform.python_version(),
-        "protocols": list(config.PROTOCOLS),
+        # 协议清单来自画像文件，新增协议不需要改这里
+        "protocols": [p.id for p in profile.load()],
     }
 
 

@@ -40,14 +40,18 @@ class ItemResult:
     id: str
     dimension: str
     name: str
-    spec_score: int
+    spec_score: int | None
     observed_score: int | None
-    score: int
-    basis: str  # "sample" | "spec"
+    score: int | None
+    basis: str  # "sample" | "spec" | "unknown"
     confidence: float
     evidence: list[str] = field(default_factory=list)
     rationale: str = ""
     anchor: dict = field(default_factory=dict)
+
+    @property
+    def known(self) -> bool:
+        return self.score is not None
 
     def to_dict(self) -> dict:
         return {
@@ -69,7 +73,7 @@ class DimensionResult:
     id: str
     name: str
     weight: float
-    score: float  # 0-100
+    score: float | None  # 0-100；该维度无可评项时为 None
     confidence: float
     items: list[ItemResult] = field(default_factory=list)
 
@@ -78,7 +82,7 @@ class DimensionResult:
             "id": self.id,
             "name": self.name,
             "weight": round(self.weight, 4),
-            "score": round(self.score, 2),
+            "score": round(self.score, 2) if self.score is not None else None,
             "confidence": round(self.confidence, 3),
             "items": [i.to_dict() for i in self.items],
         }
@@ -94,6 +98,8 @@ class ProtocolReport:
     total: float = 0.0
     spec_total: float = 0.0
     confidence: float = 0.0
+    coverage: float = 1.0
+    known_items: int = 12
     features: dict = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
 
@@ -114,6 +120,8 @@ class ProtocolReport:
             "total": round(self.total, 2),
             "spec_total": round(self.spec_total, 2),
             "confidence": round(self.confidence, 3),
+            "coverage": round(self.coverage, 4),
+            "known_items": self.known_items,
             "dimensions": [d.to_dict() for d in self.dimensions],
             "notes": self.notes,
         }

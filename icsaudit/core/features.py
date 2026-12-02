@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from . import generic
 from .detect import ClassifyResult
 from .model import Frame, ParsedFrame
 
@@ -13,6 +14,7 @@ PROTO_PORTS = {
     "modbus": {502},
     "s7comm": {102},
     "iec104": {2404},
+    "dnp3": {20000},
 }
 
 
@@ -72,6 +74,12 @@ def _tls_for(key: str, tls_frames: list[Frame]) -> int:
 
 def build(key: str, result: ClassifyResult) -> dict:
     """为某个协议构建特征字典。"""
+    # 没有专用解析器的协议（画像里 parser 为空）走通用结构推断
+    raw = result.raw_protocols.get(key)
+    if raw:  # 空列表说明该协议这次没有帧，不是走通用推断
+        n_tls = _tls_for(key, result.tls_frames)
+        return generic.infer(raw, n_tls)
+
     parsed = result.by_protocol.get(key, [])
     ok = [p for p in parsed if p.ok]
     n_tls = _tls_for(key, result.tls_frames)

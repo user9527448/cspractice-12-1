@@ -101,6 +101,12 @@ def compensations() -> dict:
     return _load("compensations.yaml")
 
 
+@lru_cache(maxsize=1)
+def protocols() -> dict:
+    """协议画像（识别规则 + 解析器绑定）。新增协议改这里，不改代码。"""
+    return _load("protocols.yaml")
+
+
 def app_port() -> int:
     """部署端口，默认 1793（学号后四位）。"""
     return int(os.environ.get("APP_PORT", "1793"))

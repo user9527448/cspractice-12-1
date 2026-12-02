@@ -175,6 +175,11 @@ def rule_time_session_basis(f: dict, p: dict) -> dict | None:
     }
 
 
+# 通用结构推断只能支撑"与协议语义无关"的项。
+# 其余项如果拿结构推断去覆盖规范基线，会把已知协议的分压低——
+# 例如 DNP3 的 CRC-16 是规范确定的，不该因为"没在结构上认出来"就扣分。
+STRUCTURAL_ONLY = {"E2"}
+
 RULES = {
     "write_op_coverage": rule_write_op_coverage,
     "encrypted_ratio": rule_encrypted_ratio,
@@ -196,8 +201,12 @@ def iter_items():
             yield dim, item
 
 
-def spec_score(proto: str, item_id: str) -> tuple[int, str]:
-    entry = config.spec_kb()["protocols"][proto]["items"][item_id]
+def spec_score(proto: str, item_id: str) -> tuple[int | None, str]:
+    """规范基线。协议没有画像时返回 None——这一项就不可评，而不是判 0。"""
+    kb = (config.spec_kb().get("protocols") or {}).get(proto) or {}
+    entry = (kb.get("items") or {}).get(item_id)
+    if not entry:
+        return None, ""
     return int(entry["score"]), str(entry.get("rationale", "")).strip()
 
 
@@ -214,7 +223,9 @@ def score_items(proto: str, features: dict, has_sample: bool) -> list[ItemResult
         n_ev = 0
         note = ""
 
-        if observable and has_sample:
+        skip_inferred = bool(features.get("inferred")) and iid not in STRUCTURAL_ONLY
+
+        if observable and has_sample and not skip_inferred:
             rule = RULES.get(item.get("rule", ""))
             if rule is not None:
                 out = rule(features, item.get("params") or {})
@@ -235,8 +246,11 @@ def score_items(proto: str, features: dict, has_sample: bool) -> list[ItemResult
 
         if observed is not None:
             score, basis, conf = observed, "sample", _conf(n_ev)
-        else:
+        elif s_spec is not None:
             score, basis, conf = s_spec, "spec", 1.0
+        else:
+            score, basis, conf = None, "unknown", 0.0
+            evidence = ["该协议缺少能力画像，本项无法评估"]
 
         if note:
             evidence = [*evidence, note]

@@ -50,9 +50,9 @@ def _render(cmp: Comparison) -> str:
         rows.append([
             str(rank), r.display_name,
             f"{d['A']:.1f}", f"{d['E']:.1f}", f"{d['I']:.1f}", f"{d['L']:.1f}",
-            f"{total:.2f}", f"{r.confidence:.2f}", f"{r.frames_total}",
+            f"{total:.2f}", f"{r.confidence:.2f}", f"{r.coverage:.0%}", f"{r.frames_total}",
         ])
-    out.append(_fmt_table(rows, ["#", "协议", "认证", "加密", "完整性", "可审计", "总分", "置信度", "样本帧"]))
+    out.append(_fmt_table(rows, ["#", "协议", "认证", "加密", "完整性", "可审计", "总分", "置信度", "覆盖度", "样本帧"]))
     out.append("")
 
     rb = cmp.robustness
@@ -69,7 +69,9 @@ def _render(cmp: Comparison) -> str:
             for item in dim.items:
                 mark = "实测" if item.basis == "sample" else "规范"
                 detail.append([
-                    item.id, item.name, str(item.score), f"{item.spec_score}",
+                    item.id, item.name,
+                    "N/A" if item.score is None else str(item.score),
+                    "—" if item.spec_score is None else str(item.spec_score),
                     mark, f"{item.confidence:.2f}", item.evidence[0][:46] if item.evidence else "",
                 ])
         out.append(_fmt_table(detail, ["项", "指标", "得分", "规范", "依据", "置信", "证据摘要"]))

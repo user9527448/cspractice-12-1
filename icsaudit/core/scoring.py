@@ -68,20 +68,45 @@ def ahp_weights(matrix: list[list[float]] | None = None) -> AhpResult:
     )
 
 
-def dimension_score(items: list[ItemResult]) -> float:
-    if not items:
-        return 0.0
-    return 25.0 * sum(i.score for i in items) / len(items)
+def dimension_score(items: list[ItemResult]) -> float | None:
+    """维度分只在该维度存在"可评项"时给出；全部不可评则返回 None。"""
+    known = [i for i in items if i.known]
+    if not known:
+        return None
+    return 25.0 * sum(i.score for i in known) / len(known)
 
 
 def dimension_confidence(items: list[ItemResult]) -> float:
-    if not items:
+    known = [i for i in items if i.known]
+    if not known:
         return 0.0
-    return sum(i.confidence for i in items) / len(items)
+    return sum(i.confidence for i in known) / len(known)
 
 
-def weighted_total(dim_scores: dict[str, float], weights: dict[str, float]) -> float:
-    return sum(weights.get(k, 0.0) * v for k, v in dim_scores.items())
+def weighted_total(dim_scores: dict[str, float | None], weights: dict[str, float]) -> float:
+    """只对可评维度加权并归一化——这样"覆盖度低"不会被误读成"分数低"。"""
+    avail = {k: v for k, v in dim_scores.items() if v is not None}
+    total_w = sum(weights.get(k, 0.0) for k in avail)
+    if total_w <= 0:
+        return 0.0
+    return sum(weights.get(k, 0.0) * v for k, v in avail.items()) / total_w
+
+
+def coverage_by_item(dims, weights: dict[str, float]) -> float:
+    """指标覆盖度：按"项"计权。
+
+    只按维度算会虚高——某维度 3 项里只有 1 项可评，不能算满覆盖。
+    """
+    total_w = sum(weights.get(d.id, 0.0) for d in dims)
+    if total_w <= 0:  # pragma: no cover
+        return 0.0
+    acc = 0.0
+    for d in dims:
+        if not d.items:
+            continue
+        known = sum(1 for i in d.items if i.known)
+        acc += weights.get(d.id, 0.0) * (known / len(d.items))
+    return acc / total_w
 
 
 def build_report(
@@ -111,23 +136,37 @@ def build_report(
 
     dim_scores = {d.id: d.score for d in dims}
     total = weighted_total(dim_scores, weights)
-    conf = sum(weights.get(d.id, 0.0) * d.confidence for d in dims)
+    cov = coverage_by_item(dims, weights)
+    known = sum(1 for i in items if i.known)
+    conf = sum(
+        weights.get(d.id, 0.0) * d.confidence for d in dims if d.score is not None
+    ) / max(sum(weights.get(d.id, 0.0) for d in dims if d.score is not None), 1e-9)
 
-    # 纯规范基线分（对照用：若完全不做样本实测，得分会是多少）
-    spec_by_dim: dict[str, float] = {d["id"]: 0.0 for d in config.rubric()["dimensions"]}
-    counts: dict[str, int] = {k: 0 for k in spec_by_dim}
+    # 纯规范基线分（对照用）。协议无画像时这些项也是 None，覆盖度同样下降。
+    spec_by_dim: dict[str, list[int]] = {d["id"]: [] for d in config.rubric()["dimensions"]}
     for dim, item in iter_items():
         s, _ = spec_score(key, item["id"])
-        spec_by_dim[dim["id"]] += s
-        counts[dim["id"]] += 1
-    spec_dim = {k: 25.0 * v / counts[k] for k, v in spec_by_dim.items() if counts[k]}
-    spec_total = weighted_total(spec_dim, weights)
+        if s is not None:
+            spec_by_dim[dim["id"]].append(s)
+    spec_dim = {
+        k: (25.0 * sum(v) / len(v)) if v else None for k, v in spec_by_dim.items()
+    }
+    spec_total = weighted_total(spec_dim, weights) if known else 0.0
+    spec_known = sum(len(v) for v in spec_by_dim.values())
+    spec_cov = 1.0 if spec_known == 12 else 0.0
 
     notes: list[str] = []
-    if not has_sample:
-        notes.append("未提供该协议样本，全部指标按规范基线计分，置信度参照规范判定。")
+    if not known:
+        notes.append("该协议缺少能力画像，12 项均无法评估，未给出总分。")
+    elif cov < 0.999:
+        notes.append(
+            f"指标覆盖度 {cov:.0%}（{known}/12 项可评），其余项因缺少协议知识或证据不足未计分；"
+            "总分按可评项归一化，不能与全覆盖的协议直接比高低。"
+        )
+    if not has_sample and known:
+        notes.append("未提供该协议样本，全部指标按规范基线计分。")
     low = [i.id for i in items if i.basis == "sample" and i.confidence < 0.4]
-    if low:
+    if low and known:
         notes.append(f"低置信指标：{'、'.join(low)}（证据条数不足，结论谨慎）。")
 
     return ProtocolReport(
@@ -137,8 +176,10 @@ def build_report(
         frames_decoded=int(features.get("n_decoded", 0)),
         dimensions=dims,
         total=total,
-        spec_total=spec_total,
-        confidence=conf,
+        spec_total=spec_total if spec_cov > 0 else 0.0,
+        confidence=conf if known else 0.0,
+        coverage=cov if known else 0.0,
+        known_items=known,
         features=features,
         notes=notes,
     )
