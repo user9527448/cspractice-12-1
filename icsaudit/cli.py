@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 from . import __version__, config
-from .core import adapters, analyze, probe, scoring, session
+from .core import adapters, analyze, archive, probe, scoring, session
 from .core.model import Comparison
 from .range import runner as range_runner
 
@@ -166,6 +166,68 @@ def cmd_probe(args) -> int:
     return 0
 
 
+def cmd_assess(args) -> int:
+    """完整测评：出分数 + 出档案包（可复核、可留档）。"""
+    from pathlib import Path as _P
+
+    try:
+        cmp = analyze.analyze_paths(args.paths)
+        root = archive.write(
+            cmp,
+            [_P(p) for p in args.paths],
+            _P(args.out),
+            keep_samples=not args.no_samples,
+            label=args.label,
+        )
+    except Exception as exc:  # noqa: BLE001
+        print(f"[错误] {exc}", file=sys.stderr)
+        return 2
+
+    print(f"测评完成：{len(args.paths)} 份样本，{len(cmp.ranking)} 个协议")
+    for rank, (k, total) in enumerate(cmp.ranking, 1):
+        r = cmp.reports[k]
+        print(f"  {rank}. {r.display_name:<30} {total:6.2f}  覆盖 {r.coverage:.0%}  置信 {r.confidence:.2f}")
+    print("")
+    print(f"档案：{root}")
+    print(f"复现校验： python -m icsaudit.cli verify {root}")
+    return 0
+
+
+def cmd_verify(args) -> int:
+    """复现校验：拿档案里的样本重跑，比对分数与证据。"""
+    from pathlib import Path as _P
+
+    try:
+        res = archive.verify(_P(args.archive))
+    except Exception as exc:  # noqa: BLE001
+        print(f"[错误] {exc}", file=sys.stderr)
+        return 2
+
+    print(f"档案：{res.get('assessment')}  工具 {res.get('tool_version')}  规则 v{res.get('rubric_version')}")
+    print(f"样本：{', '.join(res.get('samples') or []) or '（未保存）'}")
+    print()
+    if res.get("reason"):
+        print(f"[无法复现] {res['reason']}")
+        return 1
+    if res["ok"]:
+        print("复现结果：一致（分数与证据全部吻合）")
+        return 0
+
+    print("复现结果：存在差异")
+    for d in res.get("score_diffs", []):
+        print(f"  分数差异 {d}")
+    ed = res.get("evidence_diff", {})
+    if ed.get("only_in_base"):
+        print(f"  仅档案中存在的证据：{len(ed['only_in_base'])} 条")
+    if ed.get("only_in_target"):
+        print(f"  仅本次重算存在的证据：{len(ed['only_in_target'])} 条")
+    if ed.get("changed"):
+        print(f"  数值变化的证据：{len(ed['changed'])} 条")
+        for c in ed["changed"][:5]:
+            print(f"    {c['id']}({c['item']}) {c['delta']}")
+    return 1
+
+
 def cmd_range(args) -> int:
     """在工业场景靶场上跑攻击用例，按工艺后果判定协议能力。"""
     try:
@@ -246,6 +308,17 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("--dry-run", action="store_true", help="只打印将要发送的 PDU")
     pr.add_argument("--json", action="store_true")
     pr.set_defaults(func=cmd_probe)
+
+    asr = sub.add_parser("assess", help="完整测评并生成档案包")
+    asr.add_argument("paths", nargs="+")
+    asr.add_argument("-o", "--out", default="archives")
+    asr.add_argument("--label", default="")
+    asr.add_argument("--no-samples", action="store_true", help="只存哈希，不存样本")
+    asr.set_defaults(func=cmd_assess)
+
+    vf = sub.add_parser("verify", help="复现校验：重跑档案并比对")
+    vf.add_argument("archive")
+    vf.set_defaults(func=cmd_verify)
 
     rg = sub.add_parser("range", help="工业场景靶场：跑攻击用例看工艺后果")
     rg.add_argument("--scenario", default="pumpstation")
