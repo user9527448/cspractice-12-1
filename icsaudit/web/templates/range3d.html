@@ -29,7 +29,18 @@
          padding:10px 18px;border-radius:10px;display:none"></div>
   </div>
 
-  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center">
+    <span class="small muted">视角</span>
+    <button class="btn sm ghost" type="button" onclick="setView('overview')">全景</button>
+    <button class="btn sm ghost" type="button" onclick="setView('top')">俯视</button>
+    <button class="btn sm ghost" type="button" onclick="setView('pumps')">泵区</button>
+    <button class="btn sm ghost" type="button" onclick="setView('tank')">池体</button>
+    <label class="small muted" style="display:flex;gap:6px;align-items:center;margin-left:10px;cursor:pointer">
+      <input type="checkbox" id="autorot"> 自动旋转
+    </label>
+  </div>
+
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
     {% for a in attacks %}
     <button class="btn sm ghost attack" type="button" data-id="{{ a.id }}"
             title="{{ a.intent }}">{{ a.id }} {{ a.name }}</button>
@@ -72,6 +83,21 @@
   var camera = new THREE.PerspectiveCamera(42, 16 / 9, 0.1, 200);
   var target = new THREE.Vector3(0, 1.35, 0.5);
   var orbit = { theta: 0.85, phi: 1.16, radius: 9.6 };
+  var orbitTo = { theta: 0.85, phi: 1.16, radius: 9.6 };
+  var VIEWS = {
+    overview: { theta: 0.85, phi: 1.16, radius: 9.6, t: [0, 1.35, 0.5] },
+    top:      { theta: 0.8,  phi: 0.45, radius: 9.2, t: [0, 0.9, 1.0] },
+    pumps:    { theta: 1.35, phi: 1.3,  radius: 6.4, t: [0, 0.8, 2.2] },
+    tank:     { theta: 0.55, phi: 1.22, radius: 6.6, t: [0, 1.75, 0] }
+  };
+  window.setView = function (name) {
+    var v = VIEWS[name];
+    if (!v) return;
+    orbitTo.theta = v.theta;
+    orbitTo.phi = v.phi;
+    orbitTo.radius = v.radius;
+    target.set(v.t[0], v.t[1], v.t[2]);
+  };
 
   function placeCamera() {
     camera.position.set(
@@ -117,6 +143,28 @@
   var grid = new THREE.GridHelper(40, 40, 0x1e3a5f, 0x14283d);
   grid.position.y = 0.002;
   scene.add(grid);
+
+  // 设备区混凝土基座
+  var pad = new THREE.Mesh(
+    new THREE.BoxGeometry(11, 0.08, 10),
+    new THREE.MeshStandardMaterial({ color: 0x2a3a4f, roughness: 0.95, metalness: 0.05 })
+  );
+  pad.position.set(0, 0.04, 1.2);
+  pad.receiveShadow = true;
+  scene.add(pad);
+
+  // 安全划线（黄色警戒边）
+  var lineMat = new THREE.MeshBasicMaterial({ color: 0xd9a521, transparent: true, opacity: 0.55 });
+  [[0, 0.085, -3.8, 11, 0.06], [0, 0.085, 6.2, 11, 0.06]].forEach(function (c) {
+    var l = new THREE.Mesh(new THREE.BoxGeometry(c[3], 0.012, c[4]), lineMat);
+    l.position.set(c[0], c[1], c[2]);
+    scene.add(l);
+  });
+  [[-5.5, 0.085, 1.2, 0.06, 10], [5.5, 0.085, 1.2, 0.06, 10]].forEach(function (c) {
+    var l = new THREE.Mesh(new THREE.BoxGeometry(c[3], 0.012, c[4]), lineMat);
+    l.position.set(c[0], c[1], c[2]);
+    scene.add(l);
+  });
 
   var WALL_H = 3.0, WALL_R = 1.6, BASE_Y = 0.12;
   var TANK_TOP = BASE_Y + WALL_H;
@@ -291,6 +339,27 @@
   pipe([1.55, 0.22, 2.45], [1.55, 0.22, 4.4], 0.13, 0x7c8ea3);
   pipe([-1.55, 0.22, 4.4], [1.55, 0.22, 4.4], 0.13, 0x7c8ea3);
 
+  // 管道支架
+  function support(x, z) {
+    var g = new THREE.Group();
+    var mat = new THREE.MeshStandardMaterial({ color: 0x3f5168, roughness: 0.7, metalness: 0.5 });
+    var top = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.06, 0.12), mat);
+    top.position.y = 0.16;
+    g.add(top);
+    [-0.09, 0.09].forEach(function (dx) {
+      var leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.18, 0.06), mat);
+      leg.position.set(dx, 0.09, 0);
+      leg.castShadow = true;
+      g.add(leg);
+    });
+    g.position.set(x, 0, z);
+    scene.add(g);
+  }
+  support(-0.8, 1.9); support(0.8, 1.9);
+  support(-1.55, 3.3); support(1.55, 3.3);
+  support(-1.55, 4.4); support(1.55, 4.4);
+  support(-4.6, 0); support(-5.6, 0);
+
   // -------------------------------------------------------------- 告警声光柱
   var postMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7, metalness: 0.4 });
   var post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 3.8, 12), postMat);
@@ -312,13 +381,33 @@
   beaconCap.position.set(0, 4.28, -2.4);
   scene.add(beaconCap);
 
+  // 旋转光锥（告警时可见）
+  var coneMat = new THREE.MeshBasicMaterial({
+    color: 0xff3b3b, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false
+  });
+  var cone = new THREE.Mesh(new THREE.ConeGeometry(1.5, 2.6, 24, 1, true), coneMat);
+  cone.position.set(0, 3.0, -2.4);
+  cone.visible = false;
+  scene.add(cone);
+
   // ------------------------------------------------------------------ 状态量
   var state = { level: 55, flow: 3, pump1: 1, pump2: 0, valve: 1, alarm: false };
   var shown = { level: 55 };
   var spin = 0;
   var timer = null;
 
-  function applyState(s) {
+  function applyState(raw) {
+    // 后端帧用 valve_in / alarms，这里统一成前端语义字段
+    var s = {
+      level: Number(raw.level) || 0,
+      flow: Number(raw.flow) || 0,
+      pump1: Number(raw.pump1) || 0,
+      pump2: Number(raw.pump2) || 0,
+      valve: (raw.valve !== undefined) ? Number(raw.valve) : Number(raw.valve_in),
+      alarm: (raw.alarm !== undefined)
+        ? !!raw.alarm
+        : !!(raw.alarms && raw.alarms.length)
+    };
     state = s;
     var pct = Math.max(0, Math.min(100, s.level));
     var h = Math.max(0.001, WALL_H * pct / 100);
@@ -348,6 +437,7 @@
     beaconMat.emissiveIntensity = s.alarm ? 2.2 : 0;
     alarmLight.intensity = s.alarm ? 3.2 : 0;
 
+    cone.visible = !!s.alarm;
     banner.style.display = s.alarm ? 'block' : 'none';
     banner.textContent = s.alarm ? '⚠ 工艺告警：液位越限' : '';
   }
@@ -357,11 +447,15 @@
   function makeTag(text) {
     var d = document.createElement('div');
     d.style.position = 'absolute';
-    d.style.color = '#cfe3ff';
-    d.style.textShadow = '0 1px 3px rgba(0,0,0,.9)';
-    d.style.font = '12px system-ui';
+    d.style.color = '#dbeafe';
+    d.style.font = '11px ui-monospace,Consolas,monospace';
     d.style.whiteSpace = 'nowrap';
     d.style.transform = 'translate(-50%,-50%)';
+    d.style.background = 'rgba(2,6,23,.72)';
+    d.style.border = '1px solid rgba(125,211,252,.35)';
+    d.style.padding = '2px 7px';
+    d.style.borderRadius = '4px';
+    d.style.letterSpacing = '.02em';
     d.textContent = text;
     labelLayer.appendChild(d);
     tagEls.push({ el: d, pos: null });
@@ -401,10 +495,10 @@
       t.el.style.left = x + 'px';
       t.el.style.top = y + 'px';
     });
-    tags.tank.el.textContent = '集水井 ' + state.level.toFixed(1) + '%';
-    tags.pump1.el.textContent = 'P1 ' + (state.pump1 ? '运行' : '停止');
-    tags.pump2.el.textContent = 'P2 ' + (state.pump2 ? '运行' : '停止');
-    tags.valve.el.textContent = 'V1 ' + (state.valve ? '开' : '关');
+    tags.tank.el.textContent = 'T-101 集水井 ' + state.level.toFixed(1) + '%';
+    tags.pump1.el.textContent = 'P-101 ' + (state.pump1 ? '运行' : '停止');
+    tags.pump2.el.textContent = 'P-102 ' + (state.pump2 ? '运行' : '停止');
+    tags.valve.el.textContent = 'V-101 ' + (state.valve ? '开' : '关');
     tags.out.el.textContent = '出水 ' + state.flow.toFixed(1) + ' m³/h';
   }
 
@@ -417,6 +511,7 @@
     if (!dragging) return;
     orbit.theta -= (e.clientX - lastX) * 0.006;
     orbit.phi = Math.max(0.35, Math.min(1.45, orbit.phi - (e.clientY - lastY) * 0.005));
+    orbitTo.theta = orbit.theta; orbitTo.phi = orbit.phi;
     lastX = e.clientX; lastY = e.clientY;
     placeCamera();
   });
@@ -425,6 +520,7 @@
   host.addEventListener('wheel', function (e) {
     e.preventDefault();
     orbit.radius = Math.max(5, Math.min(22, orbit.radius + e.deltaY * 0.01));
+    orbitTo.radius = orbit.radius;
     placeCamera();
   }, { passive: false });
 
@@ -456,10 +552,12 @@
           if (i >= frames.length) {
             clearInterval(timer); timer = null;
             var last = frames[frames.length - 1];
+            var fired = (d.alarms && d.alarms.length) ? d.alarms.join('/') : '';
             statusEl.textContent = attackId
               ? (d.detail + '｜最终液位 ' + last.level.toFixed(1) + '%'
-                 + (last.alarm ? '，触发告警 ' + (d.alarms || []).join('/') : '，无告警'))
-              : ('正常流程：液位 ' + frames[0].level.toFixed(1) + '% → ' + last.level.toFixed(1) + '%，无告警');
+                 + (fired ? '，触发告警 ' + fired : '，无告警'))
+              : ('正常流程：液位 ' + frames[0].level.toFixed(1) + '% → '
+                 + last.level.toFixed(1) + '%' + (fired ? '，触发告警 ' + fired : '，无告警'));
             return;
           }
           applyState(frames[i]);
@@ -476,8 +574,23 @@
   // ------------------------------------------------------------------ 主循环
   function loop() {
     requestAnimationFrame(loop);
+
+    // 视角平滑过渡
+    var k = 0.12, moved = false;
+    ['theta', 'phi', 'radius'].forEach(function (key) {
+      var d = orbitTo[key] - orbit[key];
+      if (Math.abs(d) > 1e-4) { orbit[key] += d * k; moved = true; }
+    });
+    var auto = document.getElementById('autorot');
+    if (auto && auto.checked) {
+      orbit.theta += 0.0035; orbitTo.theta = orbit.theta; moved = true;
+    }
+    if (moved) placeCamera();
+
     if (state.pump1) pump1.fan.rotation.z += 0.28;
     if (state.pump2) pump2.fan.rotation.z += 0.28;
+    if (state.alarm) cone.rotation.y += 0.06;
+    if (surfMat) surfMat.opacity = 0.55 + Math.sin(performance.now() / 620) * 0.2;
     if (state.alarm) {
       var t = performance.now() / 1000;
       beaconMat.emissiveIntensity = 1.4 + Math.sin(t * 7) * 0.9;
@@ -493,6 +606,12 @@
   layout();
   applyState(state);
   loop();
+
+  // 支持 /range3d?auto=ATK-01 直接播放指定用例（便于分享与截图）
+  var auto = (location.search.match(/[?&]auto=([^&]+)/) || [])[1];
+  if (auto) {
+    setTimeout(function () { window.play(decodeURIComponent(auto)); }, 350);
+  }
 })();
 </script>
 

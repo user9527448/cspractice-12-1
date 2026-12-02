@@ -42,9 +42,10 @@
           if(i>=frames.length){
             clearInterval(timer);timer=null;
             var last=frames[frames.length-1];
+            var fired=(d.alarms&&d.alarms.length)?d.alarms.join('/'):'';
             st.textContent=attack
-              ? (d.detail+'｜最终液位 '+last.level.toFixed(1)+'%，'+(last.alarm?'触发告警':'无告警'))
-              : ('正常流程：液位 '+frames[0].level.toFixed(1)+'% → '+last.level.toFixed(1)+'%，无告警');
+              ? (d.detail+'｜最终液位 '+last.level.toFixed(1)+'%'+(fired?'，触发告警 '+fired:'，无告警'))
+              : ('正常流程：液位 '+frames[0].level.toFixed(1)+'% → '+last.level.toFixed(1)+'%'+(fired?'，触发告警 '+fired:'，无告警'));
             return;
           }
           paint(frames[i]);
@@ -226,9 +227,10 @@
           if(i>=frames.length){
             clearInterval(timer);timer=null;
             var last=frames[frames.length-1];
+            var fired=(d.alarms&&d.alarms.length)?d.alarms.join('/'):'';
             st.textContent=attack
-              ? (d.detail+'｜最终液位 '+last.level.toFixed(1)+'%，'+(last.alarm?'触发告警':'无告警'))
-              : ('正常流程：液位 '+frames[0].level.toFixed(1)+'% → '+last.level.toFixed(1)+'%，无告警');
+              ? (d.detail+'｜最终液位 '+last.level.toFixed(1)+'%'+(fired?'，触发告警 '+fired:'，无告警'))
+              : ('正常流程：液位 '+frames[0].level.toFixed(1)+'% → '+last.level.toFixed(1)+'%'+(fired?'，触发告警 '+fired:'，无告警'));
             return;
           }
           paint(frames[i]);
