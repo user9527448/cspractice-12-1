@@ -101,7 +101,10 @@ def _extract(pkt, no: int) -> Frame | None:
     if tcp is not None:
         return Frame(no=no, ts=float(getattr(pkt, "time", 0.0)), src=src, dst=dst,
                      sport=int(tcp.sport), dport=int(tcp.dport),
-                     payload=bytes(tcp.payload), transport="tcp")
+                     payload=bytes(tcp.payload), transport="tcp",
+                     seq=int(getattr(tcp, "seq", 0) or 0),
+                     ack=int(getattr(tcp, "ack", 0) or 0),
+                     flags=str(getattr(tcp, "flags", "")))
 
     udp = pkt.getlayer(UDP)
     if udp is not None:

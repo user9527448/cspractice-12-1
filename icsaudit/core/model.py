@@ -19,6 +19,10 @@ class Frame:
     payload: bytes
     transport: str = "tcp"
     orig_len: int = 0
+    # TCP 序号：会话重组与流量重放都要用
+    seq: int = 0
+    ack: int = 0
+    flags: str = ""
 
 
 @dataclass(slots=True)

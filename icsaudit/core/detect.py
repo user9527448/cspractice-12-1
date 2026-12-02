@@ -22,6 +22,17 @@ PARSERS = {
 ACCEPT_THRESHOLD = profile.threshold()
 
 
+def is_noise(b: bytes) -> bool:
+    """TCP 保活/填充/重传残片：全零或过短。
+
+    不加这道判断，6 字节全零包会被 Modbus 的宽松签名命中（协议标识 0000 +
+    长度自洽 = 0.8 分），真实 104 抓包里就这样凭空多出 11 帧"Modbus"。
+    """
+    if len(b) < 6:
+        return True
+    return not b.strip(b"\x00")
+
+
 def is_tls(b: bytes) -> bool:
     """识别 TLS 记录层：ContentType(0x14-0x17) + 版本 0x03 0x0x。"""
     if len(b) < 5:
@@ -58,6 +69,10 @@ def classify(frames: list[Frame]) -> ClassifyResult:
 
     for fr in frames:
         if not fr.payload:
+            result.unknown.append(fr)
+            continue
+
+        if is_noise(fr.payload):
             result.unknown.append(fr)
             continue
 

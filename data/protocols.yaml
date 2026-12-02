@@ -17,6 +17,8 @@ protocols:
     transport: tcp
     ports: [502]
     parser: modbus
+    # 分帧声明：长度字段在 offset 4（2 字节大端），整帧长度 = 该值 + 6
+    framing: {offset: 4, size: 2, endian: big, adjust: 6, min: 8}
     signature:
       - {op: equals, offset: 2, value: "0000", weight: 0.5, note: "MBAP 协议标识=0"}
       - {op: length_match, offset: 4, size: 2, endian: big, adjust: 6, tol: 1,
@@ -29,6 +31,8 @@ protocols:
     transport: tcp
     ports: [102]
     parser: s7comm
+    # TPKT 头部第 3-4 字节即整帧长度
+    framing: {offset: 2, size: 2, endian: big, adjust: 0, min: 7}
     signature:
       - {op: equals, offset: 0, value: "03", weight: 0.4, note: "TPKT v3"}
       - {op: length_match, offset: 2, size: 2, endian: big, adjust: 0, tol: 0,
@@ -43,6 +47,8 @@ protocols:
     transport: tcp
     ports: [2404]
     parser: iec104
+    # APDU 长度字段在第 2 字节，整帧长度 = 该值 + 2
+    framing: {offset: 1, size: 1, endian: big, adjust: 2, min: 6}
     signature:
       - {op: equals, offset: 0, value: "68", weight: 0.4, note: "起始符 0x68"}
       - {op: length_match, offset: 1, size: 1, endian: big, adjust: 2, tol: 0,

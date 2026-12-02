@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .. import config
-from . import adapters, detect, generic, profile, recommend, scoring
+from . import adapters, detect, generic, profile, recommend, scoring, session
 from . import features as feat_mod
 from .model import Comparison, Frame, ProtocolReport, now_iso
 
@@ -81,6 +81,8 @@ def analyze_frames(frames: list[Frame], sample_files: list[str] | None = None,
 def analyze_paths(paths: list[str | Path], weights: dict[str, float] | None = None) -> Comparison:
     """从文件路径评测。"""
     frames = adapters.load_many(list(paths))
+    # 先做 TCP 会话重组：把跨段载荷拼回完整 PDU，避免半帧被误判成别的协议
+    frames = session.reassemble(frames)
     return analyze_frames(frames, [str(p) for p in paths], weights)
 
 
