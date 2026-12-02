@@ -1,6 +1,6 @@
 [project]
 name = "icsaudit"
-version = "1.0.0"
+version = "1.1.0"
 description = "工控协议安全性测评工具：4 维 12 项指标体系 + 多协议横向对比"
 requires-python = ">=3.11"
 dependencies = [
