@@ -1,0 +1,39 @@
+version: "1.0"
+
+note: >
+  点表：把场景变量映射到各协议的地址空间。这是"协议适配"的全部——
+  一张表，不是代码。新增协议或新增点位，只改这里。
+  缩放系数 scale 表示工程值 × scale 存进寄存器（避免浮点计数）。
+
+scenario: pumpstation
+
+bindings:
+  modbus:
+    unit: 1
+    points:
+      level:    {area: holding, addr: 0, scale: 10, words: 1}
+      flow:     {area: holding, addr: 2, scale: 10, words: 1}
+      pump1:    {area: coil, addr: 0}
+      pump2:    {area: coil, addr: 1}
+      valve_in: {area: coil, addr: 2}
+
+  iec104:
+    common_address: 1
+    points:
+      level:  {type_id: 13, ioa: 1001, scale: 1}   # M_ME_NC_1 短浮点
+      flow:   {type_id: 13, ioa: 1002, scale: 1}
+      pump1:  {type_id: 1,  ioa: 2001}             # M_SP_NA_1 单点
+      pump2:  {type_id: 1,  ioa: 2002}
+      valve_in: {type_id: 1, ioa: 2003}
+    commands:
+      pump1: {type_id: 45, ioa: 2001}              # C_SC_NA_1 单点遥控
+      pump2: {type_id: 45, ioa: 2002}
+      valve_in: {type_id: 45, ioa: 2003}
+
+  s7comm:
+    points:
+      level: {db: 1, offset: 0, size: 2, scale: 10}
+      flow:  {db: 1, offset: 2, size: 2, scale: 10}
+      pump1: {db: 1, offset: 10, size: 1}
+      pump2: {db: 1, offset: 11, size: 1}
+      valve_in: {db: 1, offset: 12, size: 1}

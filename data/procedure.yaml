@@ -1,0 +1,133 @@
+version: "1.0"
+
+note: >
+  v2 的核心数据：12 项指标的**测评规程**。
+  v1 只定义了"多少分对应什么状态"（anchor），却没定义"怎么测出来"。
+  结果是：设计从"分数"出发，证据成了事后补丁。
+  本文件把顺序倒过来——先规定每项的测评方法、证据门槛、判据与不足处置，
+  分数只是执行规程后的产物。
+
+fields:
+  method: 取证方法（capture 抓包分析 / config 配置核查 / probe 主动探测 / doc 规范比对）
+  evidence_required: 下结论所需的最少证据条数，不足则按 insufficient 处置
+  decision: 判据来源（指向 rubric.yaml 的 anchor）
+  insufficient: 证据不足时的处置
+    - probe_first  先做主动探测补证，仍不足则回落规范基线
+    - fallback_spec 直接回落规范基线
+    - ask_assessor 必须由测评人员提供材料，工具不猜
+    - na           判为不可评（N/A），不计入总分
+  tooling: 工具中承担该规程的模块
+
+items:
+  A1:
+    name: 认证机制存在性
+    method: [doc, capture]
+    evidence_required: 0
+    decision: 规范定义 + 报文头字段表比对
+    insufficient: fallback_spec
+    tooling: spec_kb
+    rationale: >
+      这是协议设计属性，抓包无法证伪——没看到认证报文，不等于协议没有认证。
+      因此以规范为准，样本只用于佐证字段存在性。
+
+  A2:
+    name: 认证强度与抗重放
+    method: [doc, probe]
+    evidence_required: 10
+    decision: 重放探针能否被接受 + 规范中凭据绑定方式
+    insufficient: probe_first
+    tooling: probe
+    rationale: >
+      重放是唯一能证明"抗重放失效"的手段：原样重发被接受，说明没有会话绑定。
+      探针跑不通时回落规范，并标记为"未验证"。
+
+  A3:
+    name: 认证覆盖面
+    method: [capture, probe]
+    evidence_required: 5
+    decision: 写/控制类报文中受保护比例
+    insufficient: probe_first
+    tooling: probe + parsers.is_write
+    rationale: >
+      先被动统计写操作里有没有鉴权前置；再做主动验证——只重放写操作，
+      看是否被执行。两者结合才能区分"没有认证"与"有认证但这次没触发"。
+
+  E1:
+    name: 传输加密可用性
+    method: [doc]
+    evidence_required: 0
+    decision: 规范是否定义 TLS/DTLS 或专有加密
+    insufficient: fallback_spec
+    tooling: spec_kb
+
+  E2:
+    name: 实际加密会话占比
+    method: [capture]
+    evidence_required: 30
+    decision: TLS 记录数 / 总报文数
+    insufficient: na
+    tooling: detect.is_tls
+    rationale: 与协议语义无关，是 12 项里最"硬"的实测项，样本足够即可直接判。
+
+  E3:
+    name: 密钥与证书管理
+    method: [doc, config]
+    evidence_required: 0
+    decision: 规范中的密钥生命周期定义
+    insufficient: fallback_spec
+    tooling: spec_kb
+
+  I1:
+    name: 报文级完整性校验
+    method: [doc, probe]
+    evidence_required: 10
+    decision: 有无 CRC/MAC 字段 + 篡改探针是否被拒
+    insufficient: probe_first
+    tooling: probe
+    rationale: >
+      规范能说明"有没有校验字段"，探针能说明"校验收不收"。
+      CRC 与 MAC 要区分：前者可被合法重算，只能算部分完整。
+
+  I2:
+    name: 抗篡改与抗重放
+    method: [capture, probe]
+    evidence_required: 20
+    decision: 序号连续性 + 重放探针结果
+    insufficient: probe_first
+    tooling: session + probe
+    rationale: >
+      被动只能看序号有没有在走，看不出"是否被校验"；主动重放才能定性。
+      注意序号防的是误码与乱序，不防恶意构造——所以即便有确认也难给 3 分以上。
+
+  I3:
+    name: 完整性覆盖范围
+    method: [doc]
+    evidence_required: 0
+    decision: 校验字段覆盖头还是载荷
+    insufficient: fallback_spec
+    tooling: spec_kb
+
+  L1:
+    name: 操作主体可追溯
+    method: [capture]
+    evidence_required: 30
+    decision: 报文中有无账号/角色标识
+    insufficient: fallback_spec
+    tooling: features
+    rationale: 三协议均无主体字段，实测只会重复规范结论，价值在确认"确实现场也没加"。
+
+  L2:
+    name: 行为记录结构化程度
+    method: [doc]
+    evidence_required: 0
+    decision: 类型/原因/地址/结果四元组的完备度
+    insufficient: fallback_spec
+    tooling: spec_kb
+
+  L3:
+    name: 时间与会话基准
+    method: [capture]
+    evidence_required: 20
+    decision: 时间戳/会话状态/连续序号是否齐备
+    insufficient: na
+    tooling: features

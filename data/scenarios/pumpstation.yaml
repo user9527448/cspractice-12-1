@@ -1,0 +1,51 @@
+id: pumpstation
+name: 污水处理提升泵站
+brief: >
+  集水井汇集进水，两台提升泵把水送往后续工艺。液位过高会溢流污染环境，
+  液位过低会让泵空转烧毁。三套协议监控同一个工艺过程，但安全能力不同。
+
+# 工艺变量（协议无关的抽象层）
+vars:
+  - {id: level, name: 集水井液位, unit: "%", init: 45.0, kind: analog}
+  - {id: pump1, name: 1号泵运行, unit: "", init: 1, kind: bool}
+  - {id: pump2, name: 2号泵运行, unit: "", init: 1, kind: bool}
+  - {id: valve_in, name: 进水阀, unit: "", init: 1, kind: bool}
+  - {id: flow, name: 出水流量, unit: "m3/h", init: 12.0, kind: analog}
+
+# 物理演化：每个 tick 更新一次
+simulation:
+  tick_seconds: 1.0
+  tank: level
+  inflow: 2.0                 # 进水阀开时每 tick 增加
+  inflow_source: valve_in
+  outflow_per_pump: 6.0       # 每台运行泵每 tick 排出
+  pumps: [pump1, pump2]
+  flow_per_pump: 6.0
+  limits:
+    level: [0, 100]
+
+# 告警规则：工艺后果的判定依据
+alarms:
+  - id: AL-HIGH
+    var: level
+    op: ">"
+    value: 90
+    text: 集水井液位过高，存在溢流风险
+  - id: AL-LOW
+    var: level
+    op: "<"
+    value: 10
+    text: 液位过低，泵存在空转烧毁风险
+  - id: AL-DRY
+    var: pump1
+    op: "=="
+    value: 0
+    require: {var: level, op: "<", value: 20}
+    text: 低液位下停泵异常（疑似被操控）
+
+# 正常业务流程：用于建立基线，攻击后与之比对
+operations:
+  - {name: 监控轮询, action: read, points: [level, flow, pump1, pump2]}
+  - {name: 启动1号泵, action: write, point: pump1, value: 1}
+  - {name: 停止2号泵, action: write, point: pump2, value: 0}
+  - {name: 调节进水阀, action: write, point: valve_in, value: 1}

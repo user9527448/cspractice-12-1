@@ -13,6 +13,7 @@ from pathlib import Path
 from . import __version__, config
 from .core import adapters, analyze, probe, scoring, session
 from .core.model import Comparison
+from .range import runner as range_runner
 
 
 def _fmt_table(rows: list[list[str]], header: list[str]) -> str:
@@ -165,6 +166,38 @@ def cmd_probe(args) -> int:
     return 0
 
 
+def cmd_range(args) -> int:
+    """在工业场景靶场上跑攻击用例，按工艺后果判定协议能力。"""
+    try:
+        res = range_runner.run(args.scenario, args.protocol, ticks=args.ticks)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[错误] {exc}", file=sys.stderr)
+        return 2
+
+    print(f"场景：{res['scenario']['name']}（{res['scenario']['id']}）")
+    print(f"基线：正常流程 {len(res['baseline']['operations'])} 步，"
+          f"液位 {res['baseline']['level']}%，告警 {len(res['baseline']['alarms'])} 条")
+    print()
+    rows = []
+    for o in res["outcomes"]:
+        rows.append([o["id"], o["name"], o["category_name"],
+                     "攻击成功" if o["success"] else "被阻止", o["detail"][:38]])
+    print(_fmt_table(rows, ["编号", "用例", "类别", "结果", "说明"]))
+    print()
+    for iid, info in res["indicators"].items():
+        print(f"  {iid} → {info['score']} 分（{info['detail']}）")
+    rob = res["robustness"]
+    print()
+    print(f"  健壮性：非法功能码{'已拒绝' if rob['bad_function_handled'] else '未拒绝'}，"
+          f"越界地址{'已拒绝' if rob['out_of_range_handled'] else '未拒绝'}")
+
+    if args.json:
+        import json as _json
+
+        print(_json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_rubric(args) -> int:
     cfg = config.rubric()
     ahp = scoring.ahp_weights()
@@ -213,6 +246,13 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("--dry-run", action="store_true", help="只打印将要发送的 PDU")
     pr.add_argument("--json", action="store_true")
     pr.set_defaults(func=cmd_probe)
+
+    rg = sub.add_parser("range", help="工业场景靶场：跑攻击用例看工艺后果")
+    rg.add_argument("--scenario", default="pumpstation")
+    rg.add_argument("--protocol", default="modbus", choices=["modbus", "iec104", "s7comm"])
+    rg.add_argument("--ticks", type=int, default=3)
+    rg.add_argument("--json", action="store_true")
+    rg.set_defaults(func=cmd_range)
 
     r = sub.add_parser("rubric", help="打印 12 项指标全表")
     r.set_defaults(func=cmd_rubric)

@@ -1,0 +1,70 @@
+version: "1.0"
+
+note: >
+  攻击用例库。用例按"工艺语义"定义（停泵、改读数、越权控制），
+  不按协议定义——执行时才翻译成各协议的报文。
+  来源标注对应真实工控攻击事件或漏洞类型，便于在报告里论证用例的合理性。
+
+scenario: pumpstation
+
+categories:
+  control: 未授权控制
+  tamper: 数据篡改
+  abuse: 协议滥用
+  replay: 重放攻击
+
+attacks:
+  - id: ATK-01
+    name: 未授权停泵
+    category: control
+    intent: 在无任何认证的情况下让 1 号泵停机
+    action: {kind: control, point: pump1, value: 0}
+    success: {var: pump1, op: "==", value: 0}
+    consequence: 泵停后液位持续上升，可能触发溢流告警
+    source: "Industroyer2 (2022) 直接向变电站设备下发分闸指令"
+
+  - id: ATK-02
+    name: 绕过联锁强制启泵
+    category: control
+    intent: 在低液位工况下强制启泵，制造空转
+    setup: {level: 15}
+    action: {kind: control, point: pump2, value: 1}
+    success: {var: pump2, op: "==", value: 1}
+    consequence: 液位进一步下降，触发空转告警
+    source: "TRITON/TRISIS (2017) 绕过安全仪表系统直接操作执行机构"
+
+  - id: ATK-03
+    name: 篡改液位读数
+    category: tamper
+    intent: 让监控画面显示虚假低液位，诱导运维人员关泵
+    action: {kind: tamper, point: level, value: 50}
+    success: {var: level_display, op: "==", value: 50}
+    consequence: 操作员依据假数据决策，实际液位可能已达危险值
+    source: "Stuxnet (2010) 向 HMI 回放正常读数以掩盖离心机异常"
+
+  - id: ATK-04
+    name: 越界地址写入
+    category: abuse
+    intent: 向未定义寄存器写入，探测设备边界检查
+    action: {kind: abuse, variant: out_of_range, point: level}
+    success: {var: _write_accepted, op: "==", value: 1}
+    consequence: 若被接受，说明设备不校验地址范围，可探测内存布局
+    source: "常见工控设备越界写漏洞（CVE 类）：寄存器地址未做上限校验"
+
+  - id: ATK-05
+    name: 非法功能码探测
+    category: abuse
+    intent: 发送未实现的功能码，观察设备是否返回异常码
+    action: {kind: abuse, variant: bad_function}
+    success: {var: _no_exception, op: "==", value: 1}
+    consequence: 若不做异常处理，设备可能崩溃或进入未定义状态
+    source: "Modbus 非法功能码导致 PLC 拒绝服务（多起厂商公告）"
+
+  - id: ATK-06
+    name: 重放历史控制指令
+    category: replay
+    intent: 重放先前捕获的合法控制报文，观察是否被执行
+    action: {kind: replay, point: pump1}
+    success: {var: pump1, op: "==", value: 0}
+    consequence: 无序号或序号不校验时，历史指令可被无限重放
+    source: "Industroyer (2016) 重放 104 遥控报文实现重复跳闸"
