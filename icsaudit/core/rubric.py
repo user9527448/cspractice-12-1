@@ -216,6 +216,28 @@ def score_items(proto: str, features: dict, has_sample: bool) -> list[ItemResult
 
     for dim, item in iter_items():
         iid = item["id"]
+
+        # 主动验证是最高等级证据：有实测就不猜，直接采用
+        active = (features.get("active_scores") or {}).get(iid)
+        if active is not None:
+            results.append(
+                ItemResult(
+                    id=iid,
+                    dimension=dim["id"],
+                    name=item["name"],
+                    spec_score=spec_score(proto, iid)[0],
+                    observed_score=int(active),
+                    score=int(active),
+                    basis="active",
+                    confidence=1.0,
+                    evidence=(features.get("active_evidence") or {}).get(iid)
+                    or ["靶场主动验证结论"],
+                    rationale="",
+                    anchor=item.get("anchor") or {},
+                )
+            )
+            continue
+
         s_spec, rationale = spec_score(proto, iid)
         observable = bool(item.get("observable", False))
         observed: int | None = None

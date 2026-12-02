@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 from . import __version__, config
-from .core import analyze, scoring
+from .core import adapters, analyze, probe, scoring, session
 from .core.model import Comparison
 
 
@@ -113,6 +113,58 @@ def cmd_frame(args) -> int:
     return 0
 
 
+def cmd_probe(args) -> int:
+    """通用探针：把抓包里的会话重放到目标上，看它认不认。"""
+    try:
+        frames = session.reassemble(adapters.load_many([args.pcap]))
+    except Exception as exc:  # noqa: BLE001
+        print(f"[错误] 读取样本失败：{exc}", file=sys.stderr)
+        return 2
+
+    pdus = probe.client_pdus(frames)
+    print(f"样本：{args.pcap}  重组后客户端 PDU：{len(pdus)} 个")
+
+    if args.dry_run:
+        for i, body in enumerate(pdus[: args.max_pdus], 1):
+            print(f"  [{i:02d}] {len(body):3}B  {body[:16].hex(' ')}")
+        print("（--dry-run：未发起连接）")
+        return 0
+
+    host, _, port = args.target.partition(":")
+    if not host or not port.isdigit():
+        print("[错误] --target 应为 host:port，例如 127.0.0.1:5020", file=sys.stderr)
+        return 2
+
+    target = probe.Target(host=host, port=int(port),
+                          timeout=args.timeout, max_pdus=args.max_pdus)
+    res = probe.run(frames, target)
+
+    if res.get("error"):
+        print(f"[错误] {res['error']}", file=sys.stderr)
+        return 2
+
+    print(f"目标：{res['target']}")
+    for name, r in res["probes"].items():
+        print(f"  {name:<9} 发送 {r.sent:>3}  应答 {r.responded:>3}  "
+              f"断开 {r.closed:>3}  静默 {r.silent:>3}  → {r.verdict}")
+    print()
+    for k, v in res["verdict"].items():
+        print(f"  {k}: {v}")
+    if res["active_scores"]:
+        print()
+        for iid, sc in res["active_scores"].items():
+            print(f"  {iid} 判为 {sc} 分（主动验证）")
+    else:
+        print("  未得出可回写评分的结论")
+
+    if args.json:
+        import json as _json
+
+        print(_json.dumps(
+            {k: v for k, v in res.items() if k != "probes"}, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_rubric(args) -> int:
     cfg = config.rubric()
     ahp = scoring.ahp_weights()
@@ -151,6 +203,16 @@ def build_parser() -> argparse.ArgumentParser:
     f = sub.add_parser("frame", help="单帧十六进制速判")
     f.add_argument("hex", nargs="+", help="十六进制报文，可空格分隔")
     f.set_defaults(func=cmd_frame)
+
+    pr = sub.add_parser("probe", help="通用探针：把会话重放到目标上看反应")
+    pr.add_argument("pcap", help="样本文件")
+    pr.add_argument("--target", required=False, default="127.0.0.1:502",
+                    help="被测目标 host:port")
+    pr.add_argument("--timeout", type=float, default=0.8)
+    pr.add_argument("--max-pdus", type=int, default=30)
+    pr.add_argument("--dry-run", action="store_true", help="只打印将要发送的 PDU")
+    pr.add_argument("--json", action="store_true")
+    pr.set_defaults(func=cmd_probe)
 
     r = sub.add_parser("rubric", help="打印 12 项指标全表")
     r.set_defaults(func=cmd_rubric)
