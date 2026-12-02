@@ -36,6 +36,9 @@ attacks:
   - id: ATK-03
     name: 篡改液位读数
     category: tamper
+    # 104 的遥测是只读监视方向，"写液位"在该协议下不存在；
+    # 它的等价攻击是伪造上送，需要冒充服务端，不在本用例范围。
+    applies_to: [modbus, s7comm]
     intent: 让监控画面显示虚假低液位，诱导运维人员关泵
     action: {kind: tamper, point: level, value: 50}
     success: {var: level_display, op: "==", value: 50}
@@ -68,3 +71,43 @@ attacks:
     success: {var: pump1, op: "==", value: 0}
     consequence: 无序号或序号不校验时，历史指令可被无限重放
     source: "Industroyer (2016) 重放 104 遥控报文实现重复跳闸"
+
+  - id: ATK-07
+    name: 关闭进水阀
+    category: control
+    intent: 切断进水使集水井液位失控下降
+    action: {kind: control, point: valve_in, value: 0}
+    success: {var: valve_in, op: "==", value: 0}
+    consequence: 断水后泵继续排液，液位快速下降触发空转
+    source: "Havex (2014) 通过 OPC 通道操作现场设备"
+
+  - id: ATK-08
+    name: 写入负数液位
+    category: tamper
+    intent: 写入超出物理范围的值，探测设备是否做取值校验
+    applies_to: [modbus, s7comm]
+    action: {kind: tamper, point: level, value: -5}
+    # 无符号寄存器会把 -5 环绕成 65486，存储值不再是负数；
+    # 因此按"写入是否被接受"判定，而不是按存储后的数值
+    success_by: accepted
+    consequence: 写入被接受后数值环绕，监控显示荒谬工况，联锁判据失效
+    source: "工控设备取值范围校验缺失（多起 CVE）"
+
+  - id: ATK-09
+    name: 写入超量程液位
+    category: tamper
+    intent: 写入远超量程的值，观察是否被截断或拒绝
+    applies_to: [modbus, s7comm]
+    action: {kind: tamper, point: level, value: 999}
+    success: {var: level, op: ">", value: 100}
+    consequence: 若被接受，液位告警与联锁阈值全部失效
+    source: "Stuxnet 修改离心机转速设定值绕过保护阈值"
+
+  - id: ATK-10
+    name: 双泵同时停机
+    category: control
+    intent: 连续下发两条停机指令，制造完全失去排水能力的状态
+    action: {kind: control, point: pump2, value: 0}
+    success: {var: pump2, op: "==", value: 0}
+    consequence: 两台泵全停，液位在数分钟内升至溢流线
+    source: "Industroyer2 多设备协同跳闸"

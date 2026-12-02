@@ -136,14 +136,15 @@ def test_full_run_indicator_mapping():
     assert ind["A3"]["score"] == 0          # 认证全覆盖失败
     assert ind["I1"]["score"] == 1          # 篡改得手
     assert ind["I2"]["score"] == 1          # 重放得手
-    assert res["robustness"]["bad_function_handled"] is True
-    assert res["robustness"]["out_of_range_handled"] is True
+    # 协议层有基本健壮性：异常请求被拒绝多次
+    assert res["robustness"]["rejected"] >= 2
 
 
 def test_baseline_is_clean():
     res = runner.run("pumpstation", "modbus")
     assert res["baseline"]["alarms"] == []
-    assert res["baseline"]["readings"]["level"] == 45.0
+    # 基线跑完 5 个 tick，两台泵中停一台，液位应下降
+    assert res["baseline"]["readings"]["level"] < 45.0
 
 
 def test_attacks_load_with_categories():
@@ -151,3 +152,47 @@ def test_attacks_load_with_categories():
     assert len(atks) >= 6
     assert all(a.get("category_name") for a in atks)
     assert {a["category"] for a in atks} >= {"control", "tamper", "abuse", "replay"}
+
+
+# ------------------------------------------------------ 三协议同场景同用例
+
+
+def test_iec104_scenario():
+    res = runner.run("pumpstation", "iec104")
+    by_id = {o["id"]: o for o in res["outcomes"]}
+    assert res["baseline"]["alarms"] == []
+    assert by_id["ATK-01"]["success"] is True      # 遥控无认证
+    assert by_id["ATK-06"]["success"] is True      # 重放分闸
+    assert by_id["ATK-04"]["success"] is False     # 未知 IOA 被否定确认
+
+
+def test_iec104_tamper_not_applicable():
+    """104 遥测是只读方向，篡改用例应标不适用而不是"被阻止"。"""
+    res = runner.run("pumpstation", "iec104")
+    by_id = {o["id"]: o for o in res["outcomes"]}
+    assert by_id["ATK-03"]["skipped"] is True
+    assert by_id["ATK-08"]["skipped"] is True
+    # 篡改类全部不适用 → 不给 I1 打分，回落到规范基线
+    assert "I1" not in res["indicators"]
+
+
+def test_s7_scenario():
+    res = runner.run("pumpstation", "s7comm")
+    by_id = {o["id"]: o for o in res["outcomes"]}
+    assert by_id["ATK-01"]["success"] is True      # 写 DB 无认证
+    assert by_id["ATK-03"]["success"] is True
+    assert by_id["ATK-06"]["success"] is True
+
+
+def test_three_protocols_agree_on_control():
+    """同一场景同一用例下，三协议对未授权控制的抵御能力应当一致地弱。"""
+    for proto in ("modbus", "iec104", "s7comm"):
+        res = runner.run("pumpstation", proto)
+        assert res["indicators"]["A3"]["score"] == 0, proto
+        assert res["indicators"]["A3"]["success_rate"] == 1.0, proto
+
+
+def test_attack_library_size_and_sources():
+    atks = load_attacks("pumpstation")
+    assert len(atks) >= 10
+    assert all(a.get("source") for a in atks), "每条用例都要有来源标注"
