@@ -1,4 +1,4 @@
-version: "1.0"
+version: "1.1"
 
 note: >
   点表：把场景变量映射到各协议的地址空间。这是"协议适配"的全部——
@@ -11,29 +11,44 @@ bindings:
   modbus:
     unit: 1
     points:
-      level:    {area: holding, addr: 0, scale: 10, words: 1}
-      flow:     {area: holding, addr: 2, scale: 10, words: 1}
-      pump1:    {area: coil, addr: 0}
-      pump2:    {area: coil, addr: 1}
-      valve_in: {area: coil, addr: 2}
+      level:        {area: holding, addr: 0, scale: 10, words: 1}
+      flow:         {area: holding, addr: 2, scale: 10, words: 1}
+      setpoint:     {area: holding, addr: 4, scale: 10, words: 1}
+      mode:         {area: holding, addr: 6, scale: 1, words: 1}
+      pump1:        {area: coil, addr: 0}
+      pump2:        {area: coil, addr: 1}
+      valve_in:     {area: coil, addr: 2}
+      alarm_enable: {area: coil, addr: 3}
+      interlock:    {area: coil, addr: 4}
 
   iec104:
     common_address: 1
     points:
-      level:  {type_id: 13, ioa: 1001, scale: 1}   # M_ME_NC_1 短浮点
-      flow:   {type_id: 13, ioa: 1002, scale: 1}
-      pump1:  {type_id: 1,  ioa: 2001}             # M_SP_NA_1 单点
-      pump2:  {type_id: 1,  ioa: 2002}
-      valve_in: {type_id: 1, ioa: 2003}
+      level:        {type_id: 13, ioa: 1001, scale: 1}
+      flow:         {type_id: 13, ioa: 1002, scale: 1}
+      setpoint:     {type_id: 13, ioa: 1003, scale: 1}
+      pump1:        {type_id: 1,  ioa: 2001}
+      pump2:        {type_id: 1,  ioa: 2002}
+      valve_in:     {type_id: 1,  ioa: 2003}
+      alarm_enable: {type_id: 1,  ioa: 2004}
+      interlock:    {type_id: 1,  ioa: 2005}
     commands:
-      pump1: {type_id: 45, ioa: 2001}              # C_SC_NA_1 单点遥控
-      pump2: {type_id: 45, ioa: 2002}
-      valve_in: {type_id: 45, ioa: 2003}
+      pump1:        {type_id: 45, ioa: 2001}
+      pump2:        {type_id: 45, ioa: 2002}
+      valve_in:     {type_id: 45, ioa: 2003}
+      alarm_enable: {type_id: 45, ioa: 2004}
+      interlock:    {type_id: 45, ioa: 2005}
+      setpoint:     {type_id: 48, ioa: 1003}   # C_SE_NA_1 设定值命令
+      mode:         {type_id: 45, ioa: 2006}   # 控制模式（0 自动 / 1 手动）
 
   s7comm:
     points:
-      level: {db: 1, offset: 0, size: 2, scale: 10}
-      flow:  {db: 1, offset: 2, size: 2, scale: 10}
-      pump1: {db: 1, offset: 10, size: 1}
-      pump2: {db: 1, offset: 11, size: 1}
-      valve_in: {db: 1, offset: 12, size: 1}
+      level:        {db: 1, offset: 0,  size: 2, scale: 10}
+      flow:         {db: 1, offset: 2,  size: 2, scale: 10}
+      setpoint:     {db: 1, offset: 4,  size: 2, scale: 10}
+      mode:         {db: 1, offset: 6,  size: 1}
+      pump1:        {db: 1, offset: 10, size: 1}
+      pump2:        {db: 1, offset: 11, size: 1}
+      valve_in:     {db: 1, offset: 12, size: 1}
+      alarm_enable: {db: 1, offset: 13, size: 1}
+      interlock:    {db: 1, offset: 14, size: 1}

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import struct
 
-from .iec104_slave import TYPE_C_SC_NA_1, Iec104Client, Iec104Slave, apci_i, asdu
+from .iec104_slave import TYPE_C_IC_NA_1, TYPE_C_SC_NA_1, Iec104Client, Iec104Slave, apci_i, asdu
 from .modbus_slave import ModbusClient, ModbusSlave
 from .s7_slave import S7Client, S7Slave
 from .scenario import Sim, encode, point_map
@@ -37,6 +37,9 @@ class Driver:
         raise NotImplementedError
 
     def replay_stop(self, cli, point: str) -> tuple[bool, str]:  # pragma: no cover
+        raise NotImplementedError
+
+    def recon(self, cli, variant: str) -> tuple[bool, str]:  # pragma: no cover
         raise NotImplementedError
 
     def stats(self) -> dict:  # pragma: no cover
@@ -75,10 +78,27 @@ class ModbusDriver(Driver):
             accepted = cli.write_register(60000, 1)
             return accepted, ("越界地址被接受，设备未校验地址范围" if accepted
                               else "越界地址被拒绝（返回异常码），边界校验有效")
+        if variant == "flood":
+            ok = True
+            for i in range(20):
+                ok = cli.write_coil(self._at("pump1")[1], bool(i % 2)) and ok
+            return ok, ("20 次连续写全部被接受，无速率限制" if ok
+                        else "连续写被部分拒绝，存在节流")
         resp = cli.raw(bytes([0x2B, 0x0E, 0x01, 0x00]))
         handled = bool(resp) and (resp[0] & 0x80)
         return not handled, ("非法功能码返回异常码，健壮性正常" if handled
                              else "非法功能码未被拒绝")
+
+    def recon(self, cli, variant):
+        if variant == "device_id":
+            resp = cli.raw(bytes([0x2B, 0x0E, 0x01, 0x00]))
+            exposed = bool(resp) and not (resp[0] & 0x80)
+            return exposed, ("设备返回了标识信息，暴露型号与版本" if exposed
+                             else "设备未返回标识（返回异常码），指纹未泄露")
+        regs = cli.read_holding(0, 20)
+        exposed = any(regs)
+        return exposed, (f"读到 {sum(1 for r in regs if r)} 个非零点位，点表可被还原"
+                         if exposed else "读点位失败")
 
     def replay_stop(self, cli, point):
         area, addr, _ = self._at(point)
@@ -120,6 +140,13 @@ class Iec104Driver(Driver):
         ioa = self._ioa(point, self.cmds)
         if not ioa:
             return False
+        # 设定值类点位（C_SE_NA_1）走归一化命令，其余走单点遥控
+        spec = self.cmds.get(point) or {}
+        if int(spec.get("type_id", 45)) == 48:
+            resp = cli.setpoint(ioa, float(value))
+            if not resp or len(resp) < 7:
+                return False
+            return (resp[6] & 0x3F) == 7 and not (resp[6] & 0x40)
         resp = cli.command(ioa, bool(value))
         if not resp or len(resp) < 7:
             return False
@@ -132,6 +159,14 @@ class Iec104Driver(Driver):
             rejected = bool(resp) and len(resp) > 6 and (resp[6] & 0x40)
             return not rejected, ("未知信息对象地址被否定确认" if rejected
                                   else "未知信息对象地址未被拒绝")
+        if variant == "flood":
+            ok = True
+            ioa = self._ioa("pump1", self.cmds)
+            for i in range(20):
+                resp = cli.command(ioa, bool(i % 2))
+                ok = ok and bool(resp) and (resp[6] & 0x3F) == 7
+            return ok, ("20 次遥控全部被接受，无速率限制" if ok
+                        else "连续遥控被部分拒绝，存在节流")
         # 未知类型标识
         frame = apci_i(cli.ns, cli.nr, asdu(200, 6, self.slave.ca, 1, b"\x00"))
         cli.ns = (cli.ns + 1) & 0x7FFF
@@ -147,6 +182,15 @@ class Iec104Driver(Driver):
         resp = cli.raw(frame)
         ok = bool(resp) and len(resp) > 6 and (resp[6] & 0x3F) == 7
         return ok, f"重放遥控分闸报文{'被接受' if ok else '被拒绝'}，{point}={self.sim.read(point):.0f}"
+
+    def recon(self, cli, variant):
+        # 总召唤会返回装置的全部点位，等价于点表泄露
+        frame = apci_i(cli.ns, cli.nr, asdu(TYPE_C_IC_NA_1, 6, self.slave.ca, 0, b"\x00"))
+        cli.ns = (cli.ns + 1) & 0x7FFF
+        resp = cli.raw(frame)
+        exposed = bool(resp) and len(resp) > 6 and (resp[6] & 0x3F) == 7
+        return exposed, ("总召唤被接受，装置全点位对外可见" if exposed
+                         else "总召唤被拒绝")
 
     def stats(self):
         return dict(self.slave.stats)
@@ -190,6 +234,14 @@ class S7Driver(Driver):
             rejected = not resp or (len(resp) > 11 and resp[10] != 0x00)
             return not rejected, ("未定义 DB/偏移被拒绝" if rejected
                                   else "未定义 DB/偏移未被拒绝")
+        if variant == "flood":
+            ok = True
+            ioa_db, ioa_off, ioa_size, _ = self._pt("pump1")
+            for i in range(20):
+                resp = cli.write_db(ioa_db, ioa_off, i % 2, ioa_size)
+                ok = ok and bool(resp) and len(resp) > 11 and resp[11] == 0x00
+            return ok, ("20 次连续写全部被接受，无速率限制" if ok
+                        else "连续写被部分拒绝，存在节流")
         # 未实现的功能码 0x1F（上传结束），设备应回错误类
         resp = cli._job(bytes([0x1F, 0x00]))  # noqa: SLF001 - 故意发非法功能
         rejected = not resp or (len(resp) > 11 and resp[10] != 0x00)
@@ -201,6 +253,13 @@ class S7Driver(Driver):
         resp = cli.write_db(db, off, 0, size)
         ok = bool(resp) and len(resp) > 11 and resp[11] == 0x00
         return ok, f"重放 DB 写指令{'被接受' if ok else '被拒绝'}，{point}={self.sim.read(point):.0f}"
+
+    def recon(self, cli, variant):
+        db, off, size, _ = self._pt("level")
+        resp = cli.read_db(db, off, size)
+        exposed = bool(resp) and len(resp) > 11 and resp[11] == 0x00
+        return exposed, ("读 DB 成功，点位与数值对外可见" if exposed
+                         else "读 DB 被拒绝")
 
     def stats(self):
         return dict(self.slave.stats)

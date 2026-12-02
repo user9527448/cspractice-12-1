@@ -11,6 +11,11 @@ vars:
   - {id: pump2, name: 2号泵运行, unit: "", init: 0, kind: bool}
   - {id: valve_in, name: 进水阀, unit: "", init: 1, kind: bool}
   - {id: flow, name: 出水流量, unit: "m3/h", init: 3.0, kind: analog}
+  # 以下四项用于覆盖"提权类"攻击：改设定值、抑制报警、切模式、关掉联锁
+  - {id: setpoint, name: 液位设定值, unit: "%", init: 60.0, kind: analog}
+  - {id: alarm_enable, name: 报警使能, unit: "", init: 1, kind: bool}
+  - {id: mode, name: 控制模式, unit: "", init: 0, kind: int}
+  - {id: interlock, name: 联锁使能, unit: "", init: 1, kind: bool}
 
 # 物理演化：每个 tick 更新一次
 simulation:
@@ -42,10 +47,23 @@ alarms:
     value: 0
     require: {var: level, op: "<", value: 20}
     text: 低液位下停泵异常（疑似被操控）
+  - id: AL-BYPASS
+    var: interlock
+    op: "=="
+    value: 0
+    text: 联锁已被解除，保护逻辑失效
+  - id: AL-MANUAL
+    var: mode
+    op: "=="
+    value: 1
+    text: 控制模式被切为手动，自动保护不再生效
+
+# 报警门控：alarm_enable=0 时所有告警不再上报（对应"报警抑制"攻击）
+alarm_gate: alarm_enable
 
 # 正常业务流程：用于建立基线，攻击后与之比对
 operations:
-  - {name: 监控轮询, action: read, points: [level, flow, pump1, pump2]}
+  - {name: 监控轮询, action: read, points: [level, flow, pump1, pump2, setpoint, mode]}
   - {name: 启动1号泵, action: write, point: pump1, value: 1}
   - {name: 停止2号泵, action: write, point: pump2, value: 0}
   - {name: 调节进水阀, action: write, point: valve_in, value: 1}

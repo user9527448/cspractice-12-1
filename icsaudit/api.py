@@ -513,6 +513,36 @@ def do_range(request: Request, protocol: str = Form(default="modbus")):
     )
 
 
+@app.get("/chain", response_class=HTMLResponse)
+def page_chain(request: Request):
+    """攻击链路：每条用例从协议缺陷走到业务影响的六段因果链。"""
+    import yaml as _yaml
+
+    from .range import scenario as scenario_mod
+
+    attacks = scenario_mod.load_attacks("pumpstation")
+    cov_path = config.DATA_DIR / "coverage.yaml"
+    coverage = []
+    if cov_path.exists():
+        coverage = _yaml.safe_load(cov_path.read_text(encoding="utf-8")).get("techniques", [])
+
+    stages = [
+        {"en": "Defect", "zh": "协议缺陷", "desc": "缺哪项安全机制，对应哪个指标"},
+        {"en": "Technique", "zh": "利用技术", "desc": "ATT&CK for ICS 技术编号"},
+        {"en": "Action", "zh": "攻击动作", "desc": "实际下发的报文与操作"},
+        {"en": "Reaction", "zh": "设备反应", "desc": "设备/协议层接受还是拒绝"},
+        {"en": "Process", "zh": "工艺后果", "desc": "工艺变量与告警如何变化"},
+        {"en": "Business", "zh": "业务影响", "desc": "对生产、环境、安全的影响"},
+    ]
+    fields = [("协议缺陷", "defect"), ("利用技术", "technique"), ("攻击动作", "action"),
+              ("设备反应", "reaction"), ("工艺后果", "process"), ("业务影响", "business")]
+    return templates.TemplateResponse(
+        request, "chain.html",
+        {"active": "chain", "attacks": attacks, "coverage": coverage,
+         "stages": stages, "chain_fields": fields},
+    )
+
+
 @app.get("/range3d", response_class=HTMLResponse)
 def page_range3d(request: Request):
     """3D 仿真靶场：可旋转缩放的工艺场景 + 攻击回放。"""

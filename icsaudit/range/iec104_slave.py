@@ -28,6 +28,7 @@ TYPE_C_SC_NA_1 = 45
 TYPE_M_SP_NA_1 = 1
 TYPE_M_ME_NC_1 = 13
 TYPE_C_IC_NA_1 = 100
+TYPE_C_SE_NA_1 = 48
 
 
 def apci_u(c0: int) -> bytes:
@@ -142,6 +143,21 @@ class Iec104Slave:
             return [self._idata(ca, cot=COT_ACT_CON, tid=TYPE_C_IC_NA_1, ioa=0,
                                 payload=b"\x00")]
 
+        if type_id == TYPE_C_SE_NA_1:
+            self.stats["commands"] += 1
+            hit = self._by_ioa_cmd.get(ioa)
+            if hit is None:
+                self.stats["unknown_ioa"] += 1
+                return [self._idata(ca, cot=COT_UNKNOWN_IOA | 0x40, tid=type_id, ioa=ioa,
+                                    payload=body[:3] or b"\x00\x00\x00")]
+            name, _spec = hit
+            # NVA 为归一化值（-1..1 对应 -32768..32767），按百分数还原
+            if len(body) >= 2:
+                nva = int.from_bytes(body[:2], "big", signed=True)
+                self.sim.write(name, round(nva / 32767 * 100, 2))
+            return [self._idata(ca, cot=COT_ACT_CON, tid=type_id, ioa=ioa,
+                                payload=body[:3] or b"\x00\x00\x00")]
+
         if type_id == TYPE_C_SC_NA_1:
             self.stats["commands"] += 1
             hit = self._by_ioa_cmd.get(ioa)
@@ -197,6 +213,19 @@ class Iec104Client:
         except OSError:
             return False
         return bool(ack) and ack[0] == U_STARTDT_CON
+
+    def setpoint(self, ioa: int, value: float) -> bytes:
+        """下发设定值命令 C_SE_NA_1（NVA 归一化）。"""
+        nva = int(round(float(value) / 100 * 32767))
+        nva = max(-32768, min(32767, nva))
+        frame = apci_i(self.ns, self.nr, asdu(TYPE_C_SE_NA_1, COT_ACT, self.ca, ioa,
+                                              nva.to_bytes(2, "big", signed=True) + b"\x00"))
+        self.ns = (self.ns + 1) & 0x7FFF
+        self.sock.sendall(frame)
+        try:
+            return self._recv_apdu()
+        except OSError:
+            return b""
 
     def command(self, ioa: int, on: bool, type_id: int = TYPE_C_SC_NA_1) -> bytes:
         frame = apci_i(self.ns, self.nr, asdu(type_id, COT_ACT, self.ca, ioa,

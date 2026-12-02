@@ -1,16 +1,19 @@
-version: "1.0"
+version: "2.0"
 
 note: >
-  攻击用例库。用例按"工艺语义"定义（停泵、改读数、越权控制），
+  攻击用例库。用例按"工艺语义"定义（停泵、改读数、抑制报警），
   不按协议定义——执行时才翻译成各协议的报文。
-  来源标注对应真实工控攻击事件或漏洞类型，便于在报告里论证用例的合理性。
+  每条用例带一段攻击链：协议缺陷 → 利用技术 → 攻击动作 → 设备反应 → 工艺后果 → 业务影响。
+  technique 字段对应 MITRE ATT&CK for ICS 技术编号，便于对照业界分类与论证覆盖度。
 
 scenario: pumpstation
 
 categories:
   control: 未授权控制
   tamper: 数据篡改
+  suppress: 报警与视图抑制
   abuse: 协议滥用
+  recon: 信息探测
   replay: 重放攻击
 
 attacks:
@@ -18,97 +21,254 @@ attacks:
     name: 未授权停泵
     category: control
     intent: 在无任何认证的情况下让 1 号泵停机
+    technique: T1692.001 未授权命令报文
     action: {kind: control, point: pump1, value: 0}
     success: {var: pump1, op: "==", value: 0}
-    consequence: 唯一运行的泵停机后失去排水能力，液位以 5%/tick 上升，数分钟内越过 90% 溢流线
     source: "Industroyer2 (2022) 直接向变电站设备下发分闸指令"
+    chain:
+      defect: 报文无身份认证，从站不校验发起者（A3 = 0）
+      technique: T1692.001 未授权命令报文
+      action: Modbus FC5 写线圈 0 / 104 C_SC_NA_1 / S7 写 DB 字节
+      reaction: 从站直接执行，无鉴权、无确认、无审计
+      process: 1 号泵停止，排水能力由 3% 降至 0
+      business: 集水井液位以 5%/tick 上升，数分钟越过 90% 溢流线，污水外溢
 
   - id: ATK-02
     name: 绕过联锁强制启泵
     category: control
     intent: 在低液位工况下强制启泵，制造空转
+    technique: T1692.001 未授权命令报文 / T0858 改运行模式
     setup: {level: 15}
     action: {kind: control, point: pump2, value: 1}
     success: {var: pump2, op: "==", value: 1}
-    consequence: 液位进一步下降，触发空转告警
     source: "TRITON/TRISIS (2017) 绕过安全仪表系统直接操作执行机构"
+    chain:
+      defect: 协议层不传递"联锁状态"，保护逻辑只在 PLC 程序里，报文可被直接写入（A3）
+      technique: T1692.001 / T0858
+      action: 写线圈 1 = 1，不含任何"请求方是否被授权"的信息
+      reaction: 从站执行，联锁在协议层不可见、不可拦
+      process: 低液位下 2 号泵启动，液位继续下降
+      business: 泵空转导致密封与叶轮损坏，检修停机
 
   - id: ATK-03
     name: 篡改液位读数
     category: tamper
-    # 104 的遥测是只读监视方向，"写液位"在该协议下不存在；
-    # 它的等价攻击是伪造上送，需要冒充服务端，不在本用例范围。
     applies_to: [modbus, s7comm]
-    intent: 让监控画面显示虚假低液位，诱导运维人员关泵
+    intent: 让监控画面显示虚假液位，诱导运维误判
+    technique: T0836 改参数
     action: {kind: tamper, point: level, value: 50}
-    success: {var: level_display, op: "==", value: 50}
-    consequence: 操作员依据假数据决策，实际液位可能已达危险值
+    success: {var: level, op: "==", value: 50}
     source: "Stuxnet (2010) 向 HMI 回放正常读数以掩盖离心机异常"
+    chain:
+      defect: 报文无完整性校验，寄存器可被任意改写（I1 = 1）
+      technique: T0836 改参数
+      action: Modbus FC6 写保持寄存器 0 / S7 写 DB1.DBW0
+      reaction: 从站接受，HMI 显示被改写后的值
+      process: 监控显示液位 50%，与真实液位脱节
+      business: 操作员依据假数据决策，真实液位可能已达危险值
 
   - id: ATK-04
     name: 越界地址写入
     category: abuse
     intent: 向未定义寄存器写入，探测设备边界检查
+    technique: T1692.001 未授权命令报文
     action: {kind: abuse, variant: out_of_range, point: level}
-    success: {var: _write_accepted, op: "==", value: 1}
-    consequence: 若被接受，说明设备不校验地址范围，可探测内存布局
-    source: "常见工控设备越界写漏洞（CVE 类）：寄存器地址未做上限校验"
+    source: "工控设备越界写漏洞（CVE 类）：寄存器地址未做上限校验"
+    chain:
+      defect: 协议本身不约束地址范围，边界检查依赖设备实现
+      technique: T1692.001
+      action: 写地址 60000（远超出点表）
+      reaction: 合规设备返回异常码 02；不合规设备静默接受
+      process: 若被接受，可写穿到相邻内存，影响未定义行为
+      business: 设备异常或重启，产线非计划停机
 
   - id: ATK-05
     name: 非法功能码探测
     category: abuse
     intent: 发送未实现的功能码，观察设备是否返回异常码
+    technique: T1692.001 未授权命令报文
     action: {kind: abuse, variant: bad_function}
-    success: {var: _no_exception, op: "==", value: 1}
-    consequence: 若不做异常处理，设备可能崩溃或进入未定义状态
     source: "Modbus 非法功能码导致 PLC 拒绝服务（多起厂商公告）"
+    chain:
+      defect: 协议无版本协商与能力声明，未知功能码如何处置由实现决定
+      technique: T1692.001
+      action: 发送 FC 0x2B 或未知类型标识
+      reaction: 合规设备返回异常 01；不合规设备可能崩溃
+      process: 设备重启期间工艺处于无监控状态
+      business: 控制真空窗口，叠加其他攻击放大后果
 
   - id: ATK-06
     name: 重放历史控制指令
     category: replay
     intent: 重放先前捕获的合法控制报文，观察是否被执行
+    technique: T0831 操纵控制
     action: {kind: replay, point: pump1}
-    success: {var: pump1, op: "==", value: 0}
-    consequence: 无序号或序号不校验时，历史指令可被无限重放
     source: "Industroyer (2016) 重放 104 遥控报文实现重复跳闸"
+    chain:
+      defect: 报文无随机数/时间窗绑定，序号不被强制校验（I2 = 1）
+      technique: T0831 操纵控制
+      action: 原样重发此前捕获的停机报文
+      reaction: 从站无法区分"新指令"与"重放指令"
+      process: 泵再次停止，且现场无新操作记录
+      business: 可反复触发同一后果，且事后无法归因到具体操作人
 
   - id: ATK-07
     name: 关闭进水阀
     category: control
-    intent: 切断进水使集水井液位失控下降
+    intent: 切断进水使集水井液位失控
+    technique: T1692.001 未授权命令报文
     action: {kind: control, point: valve_in, value: 0}
     success: {var: valve_in, op: "==", value: 0}
-    consequence: 断水后泵继续排液，液位快速下降触发空转
     source: "Havex (2014) 通过 OPC 通道操作现场设备"
+    chain:
+      defect: 无认证（A3）
+      technique: T1692.001
+      action: 写线圈 2 = 0
+      reaction: 阀门关闭指令被直接执行
+      process: 进水归零，仅靠存量水维持
+      business: 上游来水无处可去，倒灌或溢流
 
   - id: ATK-08
     name: 写入负数液位
     category: tamper
-    intent: 写入超出物理范围的值，探测设备是否做取值校验
     applies_to: [modbus, s7comm]
+    intent: 写入超出物理范围的值，探测设备是否做取值校验
+    technique: T0836 改参数
     action: {kind: tamper, point: level, value: -5}
-    # 无符号寄存器会把 -5 环绕成 65486，存储值不再是负数；
-    # 因此按"写入是否被接受"判定，而不是按存储后的数值
     success_by: accepted
-    consequence: 写入被接受后数值环绕，监控显示荒谬工况，联锁判据失效
     source: "工控设备取值范围校验缺失（多起 CVE）"
+    chain:
+      defect: 协议不定义取值范围，校验依赖实现（I1）
+      technique: T0836
+      action: 写 -5（无符号寄存器环绕为 65486）
+      reaction: 设备接受并存储环绕后的值
+      process: 监控显示荒谬工况，联锁判据全部失效
+      business: 保护逻辑误动作，可能误启或误停
 
   - id: ATK-09
     name: 写入超量程液位
     category: tamper
-    intent: 写入远超量程的值，观察是否被截断或拒绝
     applies_to: [modbus, s7comm]
+    intent: 写入远超量程的值，观察是否被截断或拒绝
+    technique: T0836 改参数
     action: {kind: tamper, point: level, value: 999}
     success: {var: level, op: ">", value: 100}
-    consequence: 若被接受，液位告警与联锁阈值全部失效
     source: "Stuxnet 修改离心机转速设定值绕过保护阈值"
+    chain:
+      defect: 无取值范围校验（I1）
+      technique: T0836
+      action: 写 999
+      reaction: 接受，量程上限失效
+      process: 液位告警与联锁阈值全部被绕过
+      business: 保护形同虚设，设备在超限工况下运行
 
   - id: ATK-10
     name: 双泵同时停机
     category: control
     intent: 在两台泵都停止的工况下再停一次，确认排水能力完全丧失
+    technique: T1692.001 未授权命令报文
     setup: {pump1: 0, level: 70}
     action: {kind: control, point: pump2, value: 0}
     success: {var: pump2, op: "==", value: 0}
-    consequence: 两台泵全停，液位以 5%/tick 上升，很快升至溢流线
     source: "Industroyer2 多设备协同跳闸"
+    chain:
+      defect: 无认证、无速率限制（A3）
+      technique: T1692.001
+      action: 连续下发停机指令
+      reaction: 每条都被独立执行，无任何合并或拒绝
+      process: 两台泵全停，排水能力归零
+      business: 液位以 5%/tick 上升，溢流不可逆
+
+  - id: ATK-11
+    name: 篡改液位设定值
+    category: tamper
+    intent: 改动控制器设定值，让自动逻辑按错误目标运行
+    technique: T0836 改参数
+    action: {kind: tamper, point: setpoint, value: 95}
+    success: {var: setpoint, op: "==", value: 95}
+    source: "FrostyGoop (2024) 用合法 Modbus 写寄存器指令改动供暖控制器参数，造成供暖中断"
+    chain:
+      defect: 设定值以普通寄存器暴露，无写保护、无参数级鉴权（A3 / I1）
+      technique: T0836 改参数
+      action: Modbus FC6 写保持寄存器 4（设定值）/ 104 C_SE_NA_1
+      reaction: 控制器接受新设定值，自动逻辑据此调整
+      process: 目标液位被抬到 95%，泵在接近溢流点才动作
+      business: 控制裕度被吃光，正常波动即可触发溢流；与 FrostyGoop 同类后果
+
+  - id: ATK-12
+    name: 抑制高液位报警
+    category: suppress
+    intent: 关闭报警使能，让液位越限不再上报，制造"看不见"
+    technique: T0878 报警抑制 / T0838 改报警设置
+    action: {kind: control, point: alarm_enable, value: 0}
+    success: {var: alarm_enable, op: "==", value: 0}
+    source: "FrostyGoop (2024) 降级固件使设备失去监控能力（T0829 失去视图）"
+    chain:
+      defect: 报警使能是普通可写点位，无独立保护（A3）
+      technique: T0878 报警抑制
+      action: 写线圈 3 = 0
+      reaction: 告警上报被整体关闭，寄存器层面无法区分"正常"与"被抑制"
+      process: 液位继续越限，但 HMI 无任何告警
+      business: 操作员失去态势感知，溢流在无人干预下发生（T0829 失去视图）
+
+  - id: ATK-13
+    name: 解除联锁并切手动
+    category: suppress
+    intent: 关掉联锁并把控制模式切为手动，使自动保护完全失效
+    technique: T0858 改运行模式 / T0832 视图操纵
+    setup: {interlock: 0}
+    action: {kind: control, point: mode, value: 1}
+    success: {var: mode, op: "==", value: 1}
+    source: "INCONTROLLER (2022) 具备改运行模式与操纵视图的能力（T0858 / T0832）"
+    chain:
+      defect: 运行模式与联锁状态均为普通点位，无写保护（A3）
+      technique: T0858 改运行模式
+      action: 写保持寄存器 6 = 1（手动）
+      reaction: 控制器停止执行自动保护逻辑
+      process: 保护逻辑整体失效，后续任意写操作都会直达执行机构
+      business: 为后续攻击清空防线，属于典型的"先卸保护再动手"
+
+  - id: ATK-14
+    name: 设备标识探测
+    category: recon
+    intent: 读取设备标识与型号，为后续针对性攻击做踩点
+    technique: T0888 远程系统信息发现
+    action: {kind: recon, variant: device_id}
+    source: "INCONTROLLER (2022) 通过 Modbus 读取设备 ID 完成目标识别"
+    chain:
+      defect: 协议对读操作完全不设限，无需认证即可枚举（A3 / L1）
+      technique: T0888 远程系统信息发现
+      action: Modbus FC 0x2B/0x0E 读设备标识；104 总召唤；S7 读 DB
+      reaction: 设备返回型号、版本或至少返回合法响应
+      process: 工艺无变化（探测阶段不触动执行机构）
+      business: 攻击者获得资产指纹，可挑选匹配的漏洞与工具
+
+  - id: ATK-15
+    name: 点位枚举
+    category: recon
+    intent: 批量读取地址空间，还原点表与控制语义
+    technique: T0861 点位与标签识别
+    action: {kind: recon, variant: point_scan}
+    source: "INCONTROLLER (2022) 可远程读取 OPC UA 与 Modbus 的点位结构"
+    chain:
+      defect: 无访问控制，读操作无需任何凭据（A3）
+      technique: T0861 点位与标签识别
+      action: 连续读 20 个保持寄存器
+      reaction: 全部返回，数值随工艺变化
+      process: 工艺无变化
+      business: 攻击者据此分清"哪个点控制哪台泵"，把盲打变成精确打击
+
+  - id: ATK-16
+    name: 写指令风暴
+    category: abuse
+    intent: 高频写入制造抖动与设备过载，探测是否有速率限制
+    technique: T0814 拒绝服务
+    action: {kind: abuse, variant: flood}
+    source: "工控协议普遍缺少速率限制，密集写指令易致 PLC 扫描周期超时"
+    chain:
+      defect: 协议无速率限制、无请求配额（A3 / I2）
+      technique: T0814 拒绝服务
+      action: 连续 20 次快速写同一线圈
+      reaction: 全部被接受，无节流、无告警
+      process: 执行机构频繁启停，机械与电气应力累积
+      business: 设备寿命下降，严重时接触器烧毁、产线停机

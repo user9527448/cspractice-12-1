@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}攻击链路 · icsaudit{% endblock %}
+{% block body %}
+
+<div class="card">
+  <h2>攻击链路模型</h2>
+  <p class="muted small" style="margin:-6px 0 14px">
+    每一项分数背后都有一条可复述的因果链。链路分六段，从"协议缺什么"一直走到"业务受什么影响"。
+    缺了任何一段，结论就只是猜测。
+  </p>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:stretch">
+    {% for s in stages %}
+    <div style="flex:1 1 120px;min-width:118px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px">
+      <div class="muted small" style="margin-bottom:4px">{{ loop.index }} · {{ s.en }}</div>
+      <div style="font-weight:600;font-size:13px">{{ s.zh }}</div>
+      <div class="muted small" style="margin-top:4px;line-height:1.5">{{ s.desc }}</div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card">
+  <h2>用例链路明细（{{ attacks|length }} 条）</h2>
+  <p class="muted small" style="margin:-6px 0 12px">
+    技术编号对应 MITRE ATT&amp;CK for ICS；来源列标注该手法对应的真实工控攻击事件。
+  </p>
+  {% for a in attacks %}
+  <div style="border:1px solid #e5e7eb;border-radius:10px;padding:14px 16px;margin-bottom:12px">
+    <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline">
+      <div>
+        <span style="font-weight:700">{{ a.id }}</span>
+        <span style="font-weight:600;margin-left:6px">{{ a.name }}</span>
+        <span class="tag s" style="margin-left:8px">{{ a.category_name }}</span>
+      </div>
+      <div class="muted small">{{ a.technique }}</div>
+    </div>
+
+    {% if a.chain %}
+    <table style="margin-top:10px">
+      <tbody>
+        {% for label, key in chain_fields %}
+        <tr>
+          <th style="width:96px;white-space:nowrap" class="small">{{ label }}</th>
+          <td class="small">{{ a.chain[key] }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+    <div class="muted small" style="margin-top:8px">来源：{{ a.source }}</div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="card">
+  <h2>覆盖度：ATT&amp;CK for ICS 技术对照</h2>
+  <p class="muted small" style="margin:-6px 0 12px">
+    只列与"协议安全能力"相关、且本场景能够表达的技术。明确不覆盖的也列出并说明原因——
+    覆盖度表的价值在于诚实，不在于把格子填满。
+  </p>
+  <table>
+    <thead><tr><th style="width:96px">技术编号</th><th>技术名称</th><th style="width:130px">覆盖状态</th><th>说明</th></tr></thead>
+    <tbody>
+    {% for c in coverage %}
+      <tr>
+        <td class="num small">{{ c.id }}</td>
+        <td class="small">{{ c.name }}</td>
+        <td class="small">
+          {% if c.status == 'covered' %}<span class="tag low">已覆盖</span>
+          {% elif c.status == 'partial' %}<span class="tag s">部分</span>
+          {% else %}<span class="tag f">未覆盖</span>{% endif %}
+        </td>
+        <td class="small muted">{{ c.note }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% endblock %}

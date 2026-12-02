@@ -173,8 +173,11 @@ def test_iec104_tamper_not_applicable():
     by_id = {o["id"]: o for o in res["outcomes"]}
     assert by_id["ATK-03"]["skipped"] is True
     assert by_id["ATK-08"]["skipped"] is True
-    # 篡改类全部不适用 → 不给 I1 打分，回落到规范基线
-    assert "I1" not in res["indicators"]
+    assert by_id["ATK-09"]["skipped"] is True
+    # 104 的寄存器写类篡改不适用，但设定值篡改（C_SE_NA_1）成立
+    assert by_id["ATK-11"]["skipped"] is False
+    assert by_id["ATK-11"]["success"] is True
+    assert res["indicators"]["I1"]["score"] == 1
 
 
 def test_s7_scenario():
@@ -197,3 +200,59 @@ def test_attack_library_size_and_sources():
     atks = load_attacks("pumpstation")
     assert len(atks) >= 10
     assert all(a.get("source") for a in atks), "每条用例都要有来源标注"
+
+
+# ---------------------------------------------------------- 攻击链路与覆盖度
+
+
+def test_every_attack_has_full_chain():
+    """每条用例都要能复述六段因果链，缺一段就说明只是猜测。"""
+    atks = load_attacks("pumpstation")
+    need = {"defect", "technique", "action", "reaction", "process", "business"}
+    for a in atks:
+        assert "chain" in a, a["id"]
+        assert need <= set(a["chain"]), (a["id"], need - set(a["chain"]))
+        assert a.get("technique"), a["id"]
+
+
+def test_attack_categories_cover_four_families():
+    from icsaudit.range.scenario import load_attacks as _la
+
+    cats = {a["category"] for a in _la("pumpstation")}
+    assert {"control", "tamper", "suppress", "recon", "replay", "abuse"} <= cats
+
+
+def test_coverage_matrix_is_honest():
+    """覆盖度表必须同时有"已覆盖"与"明确不覆盖"，只填满不算诚实。"""
+    import yaml
+
+    from icsaudit import config
+
+    path = config.DATA_DIR / "coverage.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    techs = data["techniques"]
+    statuses = {t["status"] for t in techs}
+    assert "covered" in statuses
+    assert "out" in statuses
+    for t in techs:
+        assert t["status"] in ("covered", "partial", "out")
+        assert t.get("note"), t["id"]
+
+
+def test_recon_counted_separately():
+    """信息探测不折算进 12 项，单独作为暴露面统计。"""
+    res = runner.run("pumpstation", "s7comm")
+    assert "_recon" in res["indicators"]
+    assert res["indicators"]["_recon"]["total"] >= 1
+
+
+def test_chain_page_renders():
+    from fastapi.testclient import TestClient
+
+    from icsaudit.api import app
+
+    client = TestClient(app)
+    r = client.get("/chain")
+    assert r.status_code == 200
+    assert "攻击链路模型" in r.text
+    assert "T1692.001" in r.text

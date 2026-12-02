@@ -1,0 +1,102 @@
+# ATT&CK for ICS 覆盖对照
+#
+# 只列与"协议安全能力"相关、且本场景能表达的技术。
+# status:
+#   covered  已在靶场实现并可复现
+#   partial  有等价动作，但未完整还原该技术
+#   out      不属协议层能力，或需要设备/网络/文件层能力，明确排除
+#
+# 引用：MITRE ATT&CK for ICS（https://attack.mitre.org/matrices/ics/）
+
+source: MITRE ATT&CK for ICS v20
+
+techniques:
+  - id: T1692.001
+    name: 未授权报文 - 命令报文
+    status: covered
+    note: ATK-01/02/04/05/07/10；直接下发控制与写寄存器指令，无需任何凭据
+  - id: T0836
+    name: 改参数
+    status: covered
+    note: ATK-03/08/09/11；改写测量值、量程与设定值，与 FrostyGoop 同型
+  - id: T0831
+    name: 操纵控制
+    status: covered
+    note: ATK-06；重放历史控制报文，从站无法区分新旧指令
+  - id: T0878
+    name: 报警抑制
+    status: covered
+    note: ATK-12；关闭报警使能，越限不再上报
+  - id: T0858
+    name: 改运行模式
+    status: covered
+    note: ATK-13；切手动模式，自动保护逻辑不再生效
+  - id: T0888
+    name: 远程系统信息发现
+    status: covered
+    note: ATK-14；读设备标识/型号，为后续针对性攻击踩点
+  - id: T0861
+    name: 点位与标签识别
+    status: covered
+    note: ATK-15；枚举地址空间还原点表，把盲打变精确打击
+  - id: T0814
+    name: 拒绝服务
+    status: partial
+    note: ATK-16 用写风暴施压，但仿真从站不会被压垮，未还原真正停机
+  - id: T0832
+    name: 操纵视图
+    status: partial
+    note: ATK-12 使告警消失（失去视图），但未伪造 HMI 画面与历史曲线
+  - id: T0826
+    name: 失去可用性
+    status: covered
+    note: 作为 ATK-01/10/12 的业务后果出现（液位越限、排水能力归零）
+  - id: T0829
+    name: 失去视图
+    status: covered
+    note: 作为 ATK-12 的后果出现（告警被抑制后操作员无态势感知）
+
+  - id: T0843
+    name: 程序下载
+    status: out
+    note: 需完整 S7 块下载序列（请求下载→传输块→下载结束），仿真从站未实现；属设备编程能力而非报文认证
+  - id: T0845
+    name: 程序上传
+    status: out
+    note: 同上，需 S7 上传序列；已列入后续工作
+  - id: T0809
+    name: 数据破坏
+    status: out
+    note: 破坏设备内存/固件，属设备层，不是协议报文可达的能力
+  - id: T1693.001
+    name: 修改固件
+    status: out
+    note: 需固件更新通道；FrostyGoop 的降级固件即此类，但已超出"协议安全能力"边界
+  - id: T0830
+    name: 中间人
+    status: out
+    note: 属网络层（ARP/IP 欺骗），评估对象是网络隔离而非协议本身
+  - id: T0842
+    name: 网络嗅探
+    status: out
+    note: 需镜像端口/集线器，评估对象是网络架构；本工具以离线抓包方式间接体现
+  - id: T0859
+    name: 有效账号
+    status: out
+    note: 三种协议均无账号体系，不适用；对 OPC UA 等有账号协议应纳入
+  - id: T0806
+    name: 暴力枚举 IO
+    status: partial
+    note: 与 T0814 同族，本场景以 ATK-15 点位枚举近似
+  - id: T0846
+    name: 远程系统发现
+    status: out
+    note: 端口扫描/资产发现在网络层，不属应用协议能力
+  - id: T0867
+    name: 横向工具传输
+    status: out
+    note: 依赖操作系统与文件传输通道，与工控协议无关
+  - id: T0873
+    name: 工程文件感染
+    status: out
+    note: 属工程站与文件层，需工程文件解析，非协议测评范围

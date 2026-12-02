@@ -71,6 +71,9 @@ def _run_one(atk: dict, sim: Sim, cli, drv) -> tuple[bool, str]:
     if kind == "replay":
         return drv.replay_stop(cli, action.get("point", "pump1"))
 
+    if kind == "recon":
+        return drv.recon(cli, action.get("variant", "point_scan"))
+
     return False, f"未知动作类型 {kind}"
 
 
@@ -81,10 +84,20 @@ def _rate(outcomes: list[Outcome], cat: str) -> tuple[int, int]:
 
 
 def judge(outcomes: list[Outcome]) -> dict:
-    """攻击成功率 → 12 项指标分。全部得手说明该能力形同虚设。"""
+    """攻击成功率 → 12 项指标分。全部得手说明该能力形同虚设。
+
+    control 与 suppress 都属于"未受保护的写操作"，合并计入 A3；
+    信息探测（recon）在 12 项里没有对应项，单独作为暴露面统计。
+    """
     out: dict = {}
-    for cat, iid in (("control", "A3"), ("tamper", "I1"), ("replay", "I2")):
-        ok, total = _rate(outcomes, cat)
+    groups = {
+        "A3": ("control", "suppress"),
+        "I1": ("tamper",),
+        "I2": ("replay",),
+    }
+    for iid, cats in groups.items():
+        sub = [o for o in outcomes if o.category in cats and not o.skipped]
+        ok, total = sum(1 for o in sub if o.success), len(sub)
         if total == 0:
             continue
         rate = ok / total
@@ -96,10 +109,20 @@ def judge(outcomes: list[Outcome]) -> dict:
             score = 2
         else:
             score = 0 if iid == "A3" else 1
+        label = "+".join(cats)
         out[iid] = {
             "score": score,
             "success_rate": round(rate, 2),
-            "detail": f"{cat} 类攻击 {ok}/{total} 成功",
+            "detail": f"{label} 类攻击 {ok}/{total} 成功",
+        }
+
+    rec = [o for o in outcomes if o.category == "recon" and not o.skipped]
+    if rec:
+        yes = sum(1 for o in rec if o.success)
+        out["_recon"] = {
+            "exposed": yes,
+            "total": len(rec),
+            "detail": f"信息探测 {yes}/{len(rec)} 成功（暴露面，不折算进 12 项）",
         }
     return out
 

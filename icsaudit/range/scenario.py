@@ -117,6 +117,11 @@ class Sim:
         self.tick_count += 1
 
     def alarms(self) -> list[dict]:
+        # 报警门控：alarm_enable=0 时整体不上报（对应"报警抑制"攻击）
+        gate = self.spec.get("alarm_gate")
+        if gate and not self.values.get(gate, 1):
+            return []
+
         fired = []
         for a in self.spec.get("alarms", []):
             var, op, val = a.get("var"), a.get("op", "=="), a.get("value")
