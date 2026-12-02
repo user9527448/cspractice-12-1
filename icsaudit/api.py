@@ -21,6 +21,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from . import __version__, config, db
@@ -50,6 +51,10 @@ app = FastAPI(
     version=__version__,
     description="4 维 12 项指标体系 + 多协议横向对比",
 )
+
+STATIC_DIR = Path(__file__).resolve().parent / "web" / "static"
+if STATIC_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 # --------------------------------------------------------------------- 结果缓存
 
@@ -454,9 +459,12 @@ def page_verify(request: Request, aid: str):
 def page_range(request: Request, run: str = ""):
     """靶场页。带 ?run=<protocol> 时直接执行并展示结果，便于分享链接。"""
     from .range import scenario as scenario_mod
+    from .range import visual as visual_mod
 
     sc, _bind = scenario_mod.load_scenario("pumpstation")
     attacks = scenario_mod.load_attacks("pumpstation")
+    sim = scenario_mod.Sim(sc)
+    svg = visual_mod.process_svg(visual_mod.snapshot(sim))
     result, error, protocol = None, None, run
 
     if run in ("modbus", "iec104", "s7comm"):
@@ -469,16 +477,29 @@ def page_range(request: Request, run: str = ""):
         request,
         "range.html",
         {"active": "range", "sc": sc, "attacks": attacks, "result": result,
-         "protocol": protocol, "error": error},
+         "protocol": protocol, "error": error, "svg": svg},
     )
+
+
+@app.get("/api/v1/range/timeline")
+def api_range_timeline(protocol: str = "modbus", attack: str = ""):
+    """工艺时间线：正常流程若干帧 + 攻击后若干帧，供前端回放。"""
+    if protocol not in ("modbus", "iec104", "s7comm"):
+        raise HTTPException(status_code=400, detail="不支持的协议")
+    try:
+        return range_runner.run_timeline("pumpstation", protocol, attack)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @app.post("/range", response_class=HTMLResponse)
 def do_range(request: Request, protocol: str = Form(default="modbus")):
     from .range import scenario as scenario_mod
+    from .range import visual as visual_mod
 
     sc, _bind = scenario_mod.load_scenario("pumpstation")
     attacks = scenario_mod.load_attacks("pumpstation")
+    svg = visual_mod.process_svg(visual_mod.snapshot(scenario_mod.Sim(sc)))
     try:
         result = range_runner.run("pumpstation", protocol)
         error = None
@@ -488,7 +509,19 @@ def do_range(request: Request, protocol: str = Form(default="modbus")):
         request,
         "range.html",
         {"active": "range", "sc": sc, "attacks": attacks,
-         "result": result, "protocol": protocol, "error": error},
+         "result": result, "protocol": protocol, "error": error, "svg": svg},
+    )
+
+
+@app.get("/range3d", response_class=HTMLResponse)
+def page_range3d(request: Request):
+    """3D 仿真靶场：可旋转缩放的工艺场景 + 攻击回放。"""
+    from .range import scenario as scenario_mod
+
+    _sc, _bind = scenario_mod.load_scenario("pumpstation")
+    attacks = scenario_mod.load_attacks("pumpstation")
+    return templates.TemplateResponse(
+        request, "range3d.html", {"active": "range3d", "attacks": attacks}
     )
 
 

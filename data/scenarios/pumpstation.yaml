@@ -6,21 +6,21 @@ brief: >
 
 # 工艺变量（协议无关的抽象层）
 vars:
-  - {id: level, name: 集水井液位, unit: "%", init: 45.0, kind: analog}
+  - {id: level, name: 集水井液位, unit: "%", init: 55.0, kind: analog}
   - {id: pump1, name: 1号泵运行, unit: "", init: 1, kind: bool}
-  - {id: pump2, name: 2号泵运行, unit: "", init: 1, kind: bool}
+  - {id: pump2, name: 2号泵运行, unit: "", init: 0, kind: bool}
   - {id: valve_in, name: 进水阀, unit: "", init: 1, kind: bool}
-  - {id: flow, name: 出水流量, unit: "m3/h", init: 12.0, kind: analog}
+  - {id: flow, name: 出水流量, unit: "m3/h", init: 3.0, kind: analog}
 
 # 物理演化：每个 tick 更新一次
 simulation:
   tick_seconds: 1.0
   tank: level
-  inflow: 2.0                 # 进水阀开时每 tick 增加
+  inflow: 5.0                 # 进水阀开时每 tick 增加
   inflow_source: valve_in
-  outflow_per_pump: 6.0       # 每台运行泵每 tick 排出
+  outflow_per_pump: 3.0       # 每台运行泵每 tick 排出
   pumps: [pump1, pump2]
-  flow_per_pump: 6.0
+  flow_per_pump: 3.0
   limits:
     level: [0, 100]
 

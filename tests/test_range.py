@@ -24,7 +24,7 @@ def scen():
 def test_initial_state(scen):
     sc, _ = scen
     sim = Sim(sc)
-    assert sim.read("level") == 45.0
+    assert sim.read("level") == 55.0
     assert sim.read("pump1") == 1
     assert sim.alarms() == []
 
@@ -36,8 +36,8 @@ def test_level_falls_when_two_pumps_run(scen):
     sim.write("pump2", 1)
     before = sim.read("level")
     run_ticks(sim, 3)
-    # 进水 2，两台泵排出 12，每 tick 净 -10
-    assert sim.read("level") == pytest.approx(before - 30)
+    # 进水 5，两台泵排出 6，每 tick 净 -1
+    assert sim.read("level") == pytest.approx(before - 3)
 
 
 def test_level_rises_when_pumps_stop(scen):
@@ -47,7 +47,8 @@ def test_level_rises_when_pumps_stop(scen):
     sim.write("pump2", 0)
     before = sim.read("level")
     run_ticks(sim, 2)
-    assert sim.read("level") == pytest.approx(before + 4)
+    # 泵全停，每 tick 只进水 +5
+    assert sim.read("level") == pytest.approx(before + 10)
 
 
 def test_level_clamped_at_limit(scen):
@@ -86,7 +87,7 @@ def test_modbus_read_write_roundtrip(scen):
     port = slave.start()
     try:
         cli = ModbusClient("127.0.0.1", port, unit=slave.unit)
-        assert cli.read_holding(0, 1) == [450]  # 45.0% × 10
+        assert cli.read_holding(0, 1) == [550]  # 55.0% × 10
         assert cli.write_coil(0, False) is True
         assert sim.read("pump1") == 0
         assert cli.write_register(0, 800) is True
@@ -143,8 +144,8 @@ def test_full_run_indicator_mapping():
 def test_baseline_is_clean():
     res = runner.run("pumpstation", "modbus")
     assert res["baseline"]["alarms"] == []
-    # 基线跑完 5 个 tick，两台泵中停一台，液位应下降
-    assert res["baseline"]["readings"]["level"] < 45.0
+    # 基线跑完 5 个 tick，单泵运行排水不足，液位缓慢上升但仍安全
+    assert res["baseline"]["readings"]["level"] > 55.0
 
 
 def test_attacks_load_with_categories():

@@ -1,0 +1,17 @@
+﻿<div id="out">pending</div>
+<script src="/vendor/three.min.js"></script>
+<script>
+var o = document.getElementById('out'), msgs = [];
+msgs.push('THREE=' + (typeof THREE) + ' rev=' + (window.THREE ? THREE.REVISION : 'n/a'));
+try {
+  var c = document.createElement('canvas');
+  var gl = c.getContext('webgl2') || c.getContext('webgl');
+  msgs.push('webgl=' + (gl ? 'YES' : 'NO'));
+  if (gl) msgs.push('renderer=' + gl.getParameter(gl.RENDERER));
+} catch (e) { msgs.push('glERR ' + e.message); }
+try {
+  var r = new THREE.WebGLRenderer();
+  msgs.push('threeRenderer=OK');
+} catch (e) { msgs.push('threeERR ' + e.message); }
+o.textContent = msgs.join(' | ');
+</script>

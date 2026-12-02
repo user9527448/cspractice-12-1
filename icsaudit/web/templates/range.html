@@ -1,5 +1,61 @@
 {% extends "base.html" %}
-{% block title %}场景靶场 · icsaudit{% endblock %}
+{% block title %}场景靶场 · icsaudit
+<script>
+(function(){
+  var TANK={y:90,h:210}, ON='#059669', OFF='#94a3b8';
+  var timer=null;
+  function $(id){return document.getElementById(id);}
+  function paint(s){
+    var lv=Math.max(0,Math.min(100,s.level));
+    var y=TANK.y+TANK.h*(1-lv/100);
+    $('water').setAttribute('y',y.toFixed(1));
+    $('water').setAttribute('height',Math.max(0,(TANK.y+TANK.h-y)).toFixed(1));
+    $('level-text').textContent=s.level.toFixed(1)+'%';
+    $('flow-text').textContent=s.flow.toFixed(1);
+    $('pump1').setAttribute('fill',s.pump1?ON:OFF);
+    $('pump2').setAttribute('fill',s.pump2?ON:OFF);
+    $('pump1-label').textContent=s.pump1?'运行':'停止';
+    $('pump2-label').textContent=s.pump2?'运行':'停止';
+    var vc=s.valve?ON:'#dc2626';
+    $('valve-text').textContent=s.valve?'开':'关';
+    $('valve-text').setAttribute('fill',vc);
+    $('valve-box').setAttribute('fill',vc);
+    $('alarm-lamp').setAttribute('fill',s.alarm?'#ef4444':'#e2e8f0');
+    $('alarm-text').textContent=s.alarm?'告警':'正常';
+    $('alarm-text').setAttribute('fill',s.alarm?'#b91c1c':'#94a3b8');
+  }
+  window.play=function(attack){
+    var sel=document.querySelector('select[name=protocol]');
+    var proto=sel?sel.value:'modbus';
+    fetch('/api/v1/range/timeline?protocol='+proto+'&attack='+encodeURIComponent(attack))
+      .then(function(r){ if(!r.ok) throw new Error('请求失败'); return r.json(); })
+      .then(function(d){
+        var frames=(attack?d.attack:d.normal)||[];
+        if(!frames.length) return;
+        if(timer){clearInterval(timer);timer=null;}
+        var st=$('play-status');
+        st.textContent=attack?('播放：'+d.attack_name+'（'+d.attack_kind+'）'):'播放：正常工艺流程';
+        paint(frames[0]);
+        var i=0;
+        timer=setInterval(function(){
+          i++;
+          if(i>=frames.length){
+            clearInterval(timer);timer=null;
+            var last=frames[frames.length-1];
+            st.textContent=attack
+              ? (d.detail+'｜最终液位 '+last.level.toFixed(1)+'%，'+(last.alarm?'触发告警':'无告警'))
+              : ('正常流程：液位 '+frames[0].level.toFixed(1)+'% → '+last.level.toFixed(1)+'%，无告警');
+            return;
+          }
+          paint(frames[i]);
+        },320);
+      })
+      .catch(function(e){ $('play-status').textContent='执行失败：'+e.message; });
+  };
+})();
+</script>
+
+{% endblock %}
 {% block body %}
 
 {% if error %}<div class="alert">执行失败：{{ error }}</div>{% endif %}
@@ -22,6 +78,22 @@
   <p class="muted small" style="margin:12px 0 0">
     告警规则：{% for a in sc.alarms %}{{ a.text }}{% if not loop.last %}；{% endif %}{% endfor %}
   </p>
+</div>
+
+<div class="card">
+  <h2>工艺画面</h2>
+  <p class="muted small" style="margin:-6px 0 10px">
+    先看「正常」是什么样，再选一条攻击，看工艺被怎么破坏。
+    画面按 tick 回放，液位、泵、阀、告警灯同步变化。
+  </p>
+  <div style="max-width:780px">{{ svg|safe }}</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
+    <button class="btn sm" type="button" onclick="play('')">▶ 演示正常流程</button>
+    {% for a in attacks %}
+    <button class="btn sm ghost" type="button" onclick="play('{{ a.id }}')">{{ a.id }} {{ a.name }}</button>
+    {% endfor %}
+  </div>
+  <div id="play-status" class="small muted" style="margin-top:10px;min-height:18px"></div>
 </div>
 
 <div class="card">
@@ -110,5 +182,61 @@
   </p>
 </div>
 {% endif %}
+
+
+<script>
+(function(){
+  var TANK={y:90,h:210}, ON='#059669', OFF='#94a3b8';
+  var timer=null;
+  function $(id){return document.getElementById(id);}
+  function paint(s){
+    var lv=Math.max(0,Math.min(100,s.level));
+    var y=TANK.y+TANK.h*(1-lv/100);
+    $('water').setAttribute('y',y.toFixed(1));
+    $('water').setAttribute('height',Math.max(0,(TANK.y+TANK.h-y)).toFixed(1));
+    $('level-text').textContent=s.level.toFixed(1)+'%';
+    $('flow-text').textContent=s.flow.toFixed(1);
+    $('pump1').setAttribute('fill',s.pump1?ON:OFF);
+    $('pump2').setAttribute('fill',s.pump2?ON:OFF);
+    $('pump1-label').textContent=s.pump1?'运行':'停止';
+    $('pump2-label').textContent=s.pump2?'运行':'停止';
+    var vc=s.valve?ON:'#dc2626';
+    $('valve-text').textContent=s.valve?'开':'关';
+    $('valve-text').setAttribute('fill',vc);
+    $('valve-box').setAttribute('fill',vc);
+    $('alarm-lamp').setAttribute('fill',s.alarm?'#ef4444':'#e2e8f0');
+    $('alarm-text').textContent=s.alarm?'告警':'正常';
+    $('alarm-text').setAttribute('fill',s.alarm?'#b91c1c':'#94a3b8');
+  }
+  window.play=function(attack){
+    var sel=document.querySelector('select[name=protocol]');
+    var proto=sel?sel.value:'modbus';
+    fetch('/api/v1/range/timeline?protocol='+proto+'&attack='+encodeURIComponent(attack))
+      .then(function(r){ if(!r.ok) throw new Error('请求失败'); return r.json(); })
+      .then(function(d){
+        var frames=(attack?d.attack:d.normal)||[];
+        if(!frames.length) return;
+        if(timer){clearInterval(timer);timer=null;}
+        var st=$('play-status');
+        st.textContent=attack?('播放：'+d.attack_name+'（'+d.attack_kind+'）'):'播放：正常工艺流程';
+        paint(frames[0]);
+        var i=0;
+        timer=setInterval(function(){
+          i++;
+          if(i>=frames.length){
+            clearInterval(timer);timer=null;
+            var last=frames[frames.length-1];
+            st.textContent=attack
+              ? (d.detail+'｜最终液位 '+last.level.toFixed(1)+'%，'+(last.alarm?'触发告警':'无告警'))
+              : ('正常流程：液位 '+frames[0].level.toFixed(1)+'% → '+last.level.toFixed(1)+'%，无告警');
+            return;
+          }
+          paint(frames[i]);
+        },320);
+      })
+      .catch(function(e){ $('play-status').textContent='执行失败：'+e.message; });
+  };
+})();
+</script>
 
 {% endblock %}

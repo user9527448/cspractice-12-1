@@ -20,7 +20,7 @@ attacks:
     intent: 在无任何认证的情况下让 1 号泵停机
     action: {kind: control, point: pump1, value: 0}
     success: {var: pump1, op: "==", value: 0}
-    consequence: 泵停后液位持续上升，可能触发溢流告警
+    consequence: 唯一运行的泵停机后失去排水能力，液位以 5%/tick 上升，数分钟内越过 90% 溢流线
     source: "Industroyer2 (2022) 直接向变电站设备下发分闸指令"
 
   - id: ATK-02
@@ -106,8 +106,9 @@ attacks:
   - id: ATK-10
     name: 双泵同时停机
     category: control
-    intent: 连续下发两条停机指令，制造完全失去排水能力的状态
+    intent: 在两台泵都停止的工况下再停一次，确认排水能力完全丧失
+    setup: {pump1: 0, level: 70}
     action: {kind: control, point: pump2, value: 0}
     success: {var: pump2, op: "==", value: 0}
-    consequence: 两台泵全停，液位在数分钟内升至溢流线
+    consequence: 两台泵全停，液位以 5%/tick 上升，很快升至溢流线
     source: "Industroyer2 多设备协同跳闸"

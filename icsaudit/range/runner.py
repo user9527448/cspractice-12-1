@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 from . import drivers
 from .scenario import Sim, load_attacks, load_scenario, run_ticks
+from .visual import snapshot as vis_snapshot
 
 
 @dataclass
@@ -172,4 +173,64 @@ def run(sid: str = "pumpstation", protocol: str = "modbus", ticks: int = 3) -> d
         "indicators": judge(outcomes),
         "robustness": robustness(stats),
         "stats": stats,
+    }
+
+
+def run_timeline(sid: str = "pumpstation", protocol: str = "modbus",
+                 attack_id: str = "", ticks_after: int = 26) -> dict:
+    """录一段可回放的工艺时间线：正常流程 N 帧 + 攻击后 M 帧。
+
+    画面要回答的是"攻击之后工艺发生了什么"，所以必须带前因（正常状态）
+    与后果（液位、泵、告警的演化）。
+    """
+    sc, bind = load_scenario(sid)
+    sim = Sim(sc)
+    drv = drivers.make(protocol, sim, bind)
+    drv.start()
+    cli = None
+    normal: list[dict] = []
+    after: list[dict] = []
+    atk = None
+    detail = ""
+    try:
+        cli = drv.connect()
+        for op in sc.get("operations", []):
+            if op.get("action") == "write":
+                drv.write_point(cli, op["point"], op.get("value"))
+
+        normal.append(vis_snapshot(sim))
+        for _ in range(9):
+            sim.tick()
+            normal.append(vis_snapshot(sim))
+
+        atk = next((a for a in load_attacks(sid) if a["id"] == attack_id), None)
+        if atk is not None:
+            sim.reset(atk.get("setup"))
+            after.append(vis_snapshot(sim))
+            try:
+                _ok, detail = _run_one(atk, sim, cli, drv)
+            except Exception as exc:  # noqa: BLE001
+                detail = f"执行异常：{exc}"
+            for _ in range(ticks_after):
+                sim.tick()
+                after.append(vis_snapshot(sim))
+    finally:
+        if cli is not None:
+            try:
+                cli.close()
+            except Exception:  # noqa: BLE001, S110
+                pass
+        drv.stop()
+
+    return {
+        "scenario": sc.get("id"),
+        "protocol": protocol,
+        "normal": normal,
+        "attack": after,
+        "attack_id": attack_id,
+        "attack_name": atk.get("name") if atk else "",
+        "attack_kind": atk.get("category_name") if atk else "",
+        "consequence": atk.get("consequence") if atk else "",
+        "detail": detail,
+        "alarms": sorted({a for f in after for a in f.get("alarms", [])}),
     }
