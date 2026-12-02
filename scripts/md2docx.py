@@ -195,6 +195,25 @@ def _render_markdown(doc: Document, md: str):
             i += 1
             continue
 
+        m_img = re.match(r"^!\[(.*?)\]\((.+?)\)\s*$", line)
+        if m_img:
+            flush_para()
+            caption, rel = m_img.group(1), m_img.group(2).strip("<>")
+            img = Path(rel)
+            if not img.is_absolute():
+                img = ROOT / rel
+            holder = doc.add_paragraph()
+            holder.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            if img.exists():
+                holder.add_run().add_picture(str(img), width=Cm(15.0))
+            else:
+                _set_cn_font(holder.add_run(f"[缺图 {rel}]"), "宋体", 10)
+            cap = doc.add_paragraph()
+            cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            _set_cn_font(cap.add_run(caption), "宋体", 9)
+            i += 1
+            continue
+
         m = re.match(r"^(#{1,4})\s+(.*)$", line)
         if m:
             flush_para()
