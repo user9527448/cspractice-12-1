@@ -13,8 +13,14 @@ services:
     environment:
       ICSAUDIT_DATA_DIR: /app/data
       ICSAUDIT_SAMPLES_DIR: /app/samples
+      # 数据库放卷里，重建镜像不丢历史；否则每次 up --build 都会清空
+      ICSAUDIT_DB: /app/var/icsaudit.db
+      # 容器默认 UTC，报告里的时间会差 8 小时，显式指定时区
+      TZ: Asia/Shanghai
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
+    volumes:
+      - icsaudit-data:/app/var
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health',timeout=4).status==200 else 1)"]
@@ -22,3 +28,6 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+
+volumes:
+  icsaudit-data:
