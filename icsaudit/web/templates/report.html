@@ -94,6 +94,7 @@
     <svg viewBox="0 0 {{ v.radar.size }} {{ v.radar.size }}" width="100%" style="max-width:360px;display:block;margin:0 auto">
       {% for g in v.radar.rings %}
       <polygon points="{{ g.points }}" fill="none" stroke="#eef2f7" stroke-width="1"/>
+      <text x="{{ g.lx }}" y="{{ g.ly }}" font-size="8" fill="#cbd5e1">{{ g.level }}</text>
       {% endfor %}
       {% for a in v.radar.axes %}
       <line x1="{{ v.radar.cx }}" y1="{{ v.radar.cy }}" x2="{{ a.x2 }}" y2="{{ a.y2 }}" stroke="#e2e8f0" stroke-width="1"/>
@@ -116,7 +117,7 @@
     <div class="dn">
       <div class="dn-h">
         <strong>{{ d.name }}</strong>
-        <span class="val">{{ d.values }}</span>
+        <span class="val">{{ d['values'] }}</span>
       </div>
       <p class="small muted">{{ d.intro }}</p>
       <p class="small" style="color:#334155">{{ d.note }}</p>

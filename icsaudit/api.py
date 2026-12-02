@@ -451,16 +451,25 @@ def page_verify(request: Request, aid: str):
 
 
 @app.get("/range", response_class=HTMLResponse)
-def page_range(request: Request):
+def page_range(request: Request, run: str = ""):
+    """靶场页。带 ?run=<protocol> 时直接执行并展示结果，便于分享链接。"""
     from .range import scenario as scenario_mod
 
     sc, _bind = scenario_mod.load_scenario("pumpstation")
     attacks = scenario_mod.load_attacks("pumpstation")
+    result, error, protocol = None, None, run
+
+    if run in ("modbus", "iec104", "s7comm"):
+        try:
+            result = range_runner.run("pumpstation", run)
+        except Exception as exc:  # noqa: BLE001
+            error = str(exc)
+
     return templates.TemplateResponse(
         request,
         "range.html",
-        {"active": "range", "sc": sc, "attacks": attacks, "result": None,
-         "archive_ok": True},
+        {"active": "range", "sc": sc, "attacks": attacks, "result": result,
+         "protocol": protocol, "error": error},
     )
 
 

@@ -44,7 +44,12 @@ def radar(series: list[dict], size: int = 420, max_value: float = 100.0) -> dict
         pts = " ".join(
             f"{point(a, level)[0]:.1f},{point(a, level)[1]:.1f}" for a in angles
         )
-        rings.append({"level": int(level * 100), "points": pts})
+        rings.append({
+            "level": int(level * 100),
+            "points": pts,
+            "lx": round(cx + 4, 1),
+            "ly": round(cy - radius * level, 1),
+        })
 
     axes = []
     for i, a in enumerate(angles):
