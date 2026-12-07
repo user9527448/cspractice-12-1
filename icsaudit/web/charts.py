@@ -69,7 +69,10 @@ def radar(series: list[dict], size: int = 420, max_value: float = 100.0) -> dict
         vals = s.get("values") or {}
         pts = []
         for i, a in enumerate(angles):
-            ratio = max(0.0, min(1.0, float(vals.get(dims[i], 0)) / max_value))
+            raw = vals.get(dims[i])
+            # 缺能力基线的协议维度分是 None：按 0 画，让雷达图退化成原点，
+            # 而不是让整页 500。页面上另有覆盖率提示说明哪些项不可评。
+            ratio = max(0.0, min(1.0, float(raw if raw is not None else 0) / max_value))
             x, y = point(a, ratio)
             pts.append(f"{x:.1f},{y:.1f}")
         polys.append(
@@ -103,7 +106,7 @@ def bars(dimensions: list[dict]) -> list[dict]:
                     "key": r["key"],
                     "name": r["name"],
                     "value": r["value"],
-                    "pct": round(max(0.0, min(100.0, r["value"])), 1),
+                    "pct": round(max(0.0, min(100.0, r["value"] or 0.0)), 1),
                     "color": PROTOCOL_COLORS.get(r["key"], "#334155"),
                 }
             )
@@ -118,11 +121,13 @@ def dim_bars(reports: list, weights: dict[str, float]) -> list[dict]:
         protocols = []
         for r in reports:
             d = next((x for x in r.dimensions if x.id == dim_id), None)
+            # 缺能力基线时维度分是 None：图上按 0 画，但保留 None 供页面标注"不可评"
+            val = d.score if d else None
             protocols.append(
                 {
                     "key": r.key,
                     "name": r.display_name,
-                    "value": round(d.score, 1) if d else 0.0,
+                    "value": round(val, 1) if isinstance(val, int | float) else None,
                 }
             )
         dims.append(
@@ -132,9 +137,10 @@ def dim_bars(reports: list, weights: dict[str, float]) -> list[dict]:
                 "weight": round(weights.get(dim_id, 0.0), 3),
                 "protocols": protocols,
                 "delta": round(
-                    max(p["value"] for p in protocols) - min(p["value"] for p in protocols), 1
+                    max(p["value"] or 0.0 for p in protocols)
+                    - min(p["value"] or 0.0 for p in protocols), 1
                 ),
-                "flat": max(p["value"] for p in protocols) < 0.05,
+                "flat": max(p["value"] or 0.0 for p in protocols) < 0.05,
             }
         )
     return bars(dims)

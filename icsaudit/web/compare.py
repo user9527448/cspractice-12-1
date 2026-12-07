@@ -24,7 +24,10 @@ def _short_name(key: str, fallback: str) -> str:
         return fallback
 
 
-def _cls(score: int) -> str:
+def _cls(score: int | None) -> str:
+    """分数档位的 CSS 类。None 表示该项不可评，单列一个类，避免与 0 分混淆。"""
+    if score is None:
+        return "s-none"
     return f"s{max(0, min(4, int(score)))}"
 
 
@@ -52,7 +55,8 @@ def _row(item, proto: dict) -> dict:
         "color": proto["color"],
         "score": item.score,
         "cls": _cls(item.score),
-        "pips": [i < item.score for i in range(4)],
+        "pips": [i < (item.score or 0) for i in range(4)],
+                "na": item.score is None,
         "answer": c.short_text(full, 30),
         "answer_full": " ".join(full.split()),
         "level_text": level_text,
@@ -69,12 +73,14 @@ def _row(item, proto: dict) -> dict:
 
 
 def build(cmp) -> dict:
-    order = [k for k, _ in cmp.ranking]
+    # 只让"有总分"的协议进入对比视图：缺能力基线且可评项为零的协议
+    # 总分是 None，让它参与排名、雷达、最强维统计会把整页算崩。
+    order = [k for k, total in cmp.ranking if total is not None]
 
     protocols = []
     for k in order:
         r = cmp.reports[k]
-        dims = {d.id: (round(d.score, 1) if d.score is not None else None) for d in r.dimensions}
+        dims = {d.id: (round(d.score, 1) if d.score is not None else 0.0) for d in r.dimensions}
         protocols.append(
             {
                 "key": k,
@@ -86,6 +92,7 @@ def build(cmp) -> dict:
                 "known": r.known_items,
                 "partial": r.coverage < 0.999,
                 "dims": dims,
+                "dims_na": [d.id for d in r.dimensions if d.score is None],
                 "frames": r.frames_total,
                 "conf": round(r.confidence, 2),
             }
@@ -109,7 +116,11 @@ def build(cmp) -> dict:
                 if found is not None:
                     rows.append(_row(found, p))
             scores = [x["score"] for x in rows]
-            top, low = max(scores), min(scores)
+            # 全协议该项都不可评时跳过这一项，不参与最强/最弱维统计
+            nums = [x for x in scores if x is not None]
+            if not nums:
+                continue
+            top, low = max(nums), min(nums)
             delta = top - low
             leaders = [x for x in rows if x["score"] == top]
             card = {
@@ -157,7 +168,9 @@ def build(cmp) -> dict:
 def _hero(protocols: list[dict], groups: list[dict], items: list[dict]) -> dict:
     winner = protocols[0]
     gaps = [
-        {"name": p["name"], "gap": round(winner["total"] - p["total"], 2)}
+        {"name": p["name"],
+                        "gap": round(winner["total"] - p["total"], 2)
+                        if (winner.get("total") is not None and p.get("total") is not None) else None}
         for p in protocols[1:]
     ]
 
@@ -265,7 +278,9 @@ def _dim_notes(groups: list[dict]) -> list[dict]:
     """维度解读：分值 + 是谁拉开的差距。"""
     out = []
     for g in groups:
-        vals = " / ".join(f"{s['value']:.1f}" for s in g["scores"])
+        vals = " / ".join(
+            f"{s['value']:.1f}" if s["value"] is not None else "不可评" for s in g["scores"]
+        )
         if g["flat"]:
             note = "三协议同为 0 分，不构成区分度。"
         elif g["driver"]:

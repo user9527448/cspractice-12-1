@@ -59,6 +59,9 @@ def answer_for(anchor: dict, score: int) -> tuple[str, str]:
     """
     if not anchor:
         return "", ""
+    if score is None:
+        # 该项不可评（协议缺能力基线且结构推断不出）：不说"得 0 分"，直接说明原因
+        return "本项不可评：该协议缺少能力基线，样本结构也不足以推断", "不可评"
     levels = []
     for k in anchor:
         try:
@@ -74,8 +77,10 @@ def answer_for(anchor: dict, score: int) -> tuple[str, str]:
     return text, short_text(text)
 
 
-def next_step(anchor: dict, score: int) -> dict | None:
+def next_step(anchor: dict, score: int | None) -> dict | None:
     """比当前分高的最近一档，告诉读者"再进一步要满足什么"。"""
+    if score is None:
+        return None
     levels = []
     for k in (anchor or {}):
         try:

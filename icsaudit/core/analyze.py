@@ -54,13 +54,17 @@ def analyze_frames(frames: list[Frame], sample_files: list[str] | None = None,
             frames_total=len(result.unknown),
         )
 
-    # 只排本次真正提供了样本的协议；没样本的按规范基线算出来但混进排名会误导
-    ranked = [k for k, r in reports.items() if r.frames_total > 0] or list(reports)
+    # 只排本次真正提供了样本的协议；没样本的按规范基线算出来但混进排名会误导。
+    # "未识别协议"是诊断桶，不是被测对象——把它和真实协议并列排名会得出
+    # "BACnet 领先未识别协议 0.0 分"这种荒谬结论。
+    ranked = [k for k, r in reports.items() if r.frames_total > 0 and k != "unknown"] or list(reports)
     ranking = sorted(
-        ((k, reports[k].total) for k in ranked), key=lambda kv: (-kv[1], kv[0])
+        ((k, reports[k].total) for k in ranked),
+        key=lambda kv: (kv[1] is None, -(kv[1] or 0.0), kv[0]),
     )
     spec_ranking = sorted(
-        ((k, reports[k].spec_total) for k in ranked), key=lambda kv: (-kv[1], kv[0])
+        ((k, reports[k].spec_total) for k in ranked),
+        key=lambda kv: (kv[1] is None, -(kv[1] or 0.0), kv[0]),
     )
 
     dim_scores = {k: {d.id: d.score for d in reports[k].dimensions} for k in ranked}

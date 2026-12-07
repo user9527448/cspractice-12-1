@@ -97,29 +97,47 @@ def _item_view(item) -> dict:
     }
 
 
+def _r(x, n: int = 1):
+    """安全取整：能被识别但缺能力基线的协议，维度分与总分为 None。
+
+    直接 round(None) 会让整个报告页 500——这不是边角情况，
+    外部样本里 BACnet / EtherNet/IP / FINS 都会走到这条路径。
+    """
+    return round(x, n) if isinstance(x, int | float) else None
+
+
 def build_view(cmp: Comparison) -> dict:
-    """把 Comparison 摊平成模板友好的结构。"""
+    """把 Comparison 摊平成模板友好的结构。
+
+    展示层只用数字：缺能力基线导致维度分为 None 时，图上按 0 画，
+    同时把"哪几维不可评"单独记下来给页面标注——否则 None 会渗到
+    雷达图、条形图、最强维统计等所有下游，逐处补空值判断不可维护。
+    """
     reports = [cmp.reports[k] for k, _ in cmp.ranking]
+    unassessable = [r.display_name for r in reports if r.total is None]
+    reports = [r for r in reports if r.total is not None]
 
     ranking = []
     for rank, (key, total) in enumerate(cmp.ranking, 1):
         r = cmp.reports[key]
-        d = {x.id: x.score for x in r.dimensions}
+        if total is None:
+            continue
+        d = {x.id: (x.score if x.score is not None else 0.0) for x in r.dimensions}
         ranking.append(
             {
                 "rank": rank,
                 "key": key,
                 "name": r.display_name,
                 "color": charts.PROTOCOL_COLORS.get(key, "#334155"),
-                "A": round(d.get("A", 0), 1),
-                "E": round(d.get("E", 0), 1),
-                "I": round(d.get("I", 0), 1),
-                "L": round(d.get("L", 0), 1),
-                "total": round(total, 2),
-                "spec_total": round(r.spec_total, 2),
-                "conf": round(r.confidence, 2),
+                "A": _r(d.get("A")),
+                "E": _r(d.get("E")),
+                "I": _r(d.get("I")),
+                "L": _r(d.get("L")),
+                "total": _r(total, 2),
+                "spec_total": _r(r.spec_total, 2),
+                "conf": _r(r.confidence, 2),
                 "frames": r.frames_total,
-                "decode": round(r.decode_rate, 3),
+                "decode": _r(r.decode_rate, 3),
             }
         )
 
@@ -131,8 +149,9 @@ def build_view(cmp: Comparison) -> dict:
                 {
                     "id": dim.id,
                     "name": dim.name,
-                    "weight": round(dim.weight, 3),
-                    "score": round(dim.score, 1),
+                    "weight": _r(dim.weight, 3),
+                    "score": _r(dim.score) if dim.score is not None else 0.0,
+                    "na": dim.score is None,
                     "conf": round(dim.confidence, 2),
                     "items": [_item_view(i) for i in dim.items],
                 }
@@ -142,11 +161,11 @@ def build_view(cmp: Comparison) -> dict:
             {
                 "key": r.key,
                 "name": r.display_name,
-                "total": round(r.total, 2),
-                "spec_total": round(r.spec_total, 2),
-                "conf": round(r.confidence, 2),
+                "total": _r(r.total, 2),
+                "spec_total": _r(r.spec_total, 2),
+                "conf": _r(r.confidence, 2),
                 "frames": r.frames_total,
-                "decode": round(r.decode_rate, 3),
+                "decode": _r(r.decode_rate, 3),
                 "notes": r.notes,
                 "dims": dims,
                 "advice": advice,
@@ -165,6 +184,7 @@ def build_view(cmp: Comparison) -> dict:
     )
 
     return {
+        "unassessable": unassessable,
         "generated_at": cmp.generated_at,
         "weights": {k: round(v, 3) for k, v in cmp.weights.items()},
         "ahp": cmp.ahp_meta,
