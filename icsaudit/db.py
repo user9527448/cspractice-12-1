@@ -127,7 +127,7 @@ def _num(x, n: int = 2):
     直接 round(None) 会让整个测评落库失败——外部样本里
     BACnet/EtherNet/IP 这类"认得出但缺能力基线"的协议正好走到这条路径。
     """
-    return round(x, n) if isinstance(x, (int, float)) else None
+    return round(x, n) if isinstance(x, int | float) else None
 
 
 def _compact(cmp) -> dict:

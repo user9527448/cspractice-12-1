@@ -224,7 +224,7 @@ def robustness(
     维度分是 None，参与扰动会直接算崩，也会把"没分"混进"低分"。
     """
     keys = [k for k, dims in dim_scores.items()
-            if dims and all(isinstance(v, (int, float)) for v in dims.values())]
+            if dims and all(isinstance(v, int | float) for v in dims.values())]
     if len(keys) < 2:
         return {
             "runs": runs,
