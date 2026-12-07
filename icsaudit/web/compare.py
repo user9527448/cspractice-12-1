@@ -184,7 +184,8 @@ def _hero(protocols: list[dict], groups: list[dict], items: list[dict]) -> dict:
         sentence = f"{winner['name']} 总分 {winner['total']:.1f} 分。"
 
     if flat:
-        sentence += f"但{'、'.join(flat)}维度上，三协议同为 0 分，选型时无法用它们区分。"
+        num = f"{len(protocols)} 个协议" if len(protocols) > 1 else "该协议"
+        sentence += f"但{'、'.join(flat)}维度上，{num}同为 0 分，这一维不构成区分度。"
 
     margin = ""
     if len(protocols) >= 2:
@@ -242,7 +243,7 @@ def _findings(protocols: list[dict], groups: list[dict], items: list[dict]) -> l
             "kind": "flat",
             "title": "共同缺口",
             "text": (
-                f"{names}维度三协议全部为 0 分——{span}无法用于协议间选型，"
+                f"{names}维度全部协议均为 0 分——{span}无法用于协议间选型，"
                 "只能靠部署层的补偿措施。"
             ),
         })
@@ -268,7 +269,7 @@ def _findings(protocols: list[dict], groups: list[dict], items: list[dict]) -> l
             out.append({
                 "kind": "gap",
                 "title": "差距最大的一项",
-                "text": "12 项指标中三协议完全一致，无单项拉开差距。",
+                "text": "12 项指标中全部协议完全一致，无单项拉开差距。",
             })
 
     return out
@@ -282,7 +283,7 @@ def _dim_notes(groups: list[dict]) -> list[dict]:
             f"{s['value']:.1f}" if s["value"] is not None else "不可评" for s in g["scores"]
         )
         if g["flat"]:
-            note = "三协议同为 0 分，不构成区分度。"
+            note = "各协议同为 0 分，不构成区分度。"
         elif g["driver"]:
             note = f"极差 {g['delta']} 分，差距主要来自「{g['driver']}」。"
         else:  # pragma: no cover
