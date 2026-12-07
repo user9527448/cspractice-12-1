@@ -152,3 +152,37 @@ def test_web_range_merged_and_runs_three_protocols():
         assert r.status_code == 200, proto
         assert "折算指标" in r.text, proto
         assert "三协议攻击矩阵" in r.text, proto
+
+
+def test_unrecognized_protocol_does_not_fabricate_ranking():
+    """没有已知协议命中时，绝不能把全部画像按规范基线凑成排名。
+
+    这是实测中发现的严重问题：上传 EtherCAT 抓包会得到 8 个协议的评分，
+    而那些协议根本没被观测到。
+    """
+    from icsaudit.core import analyze
+
+    sample = REAL.parent / "external" / "ethercat" / "ethercat.pcap"
+    if not sample.exists():
+        pytest.skip("外部样本缺失")
+    cmp = analyze.analyze_paths([str(sample)])
+    assert cmp.ranking == []
+
+
+def test_unrecognized_sample_renders_empty_state():
+    from fastapi.testclient import TestClient
+
+    from icsaudit import api as api_mod
+
+    sample = REAL.parent / "external" / "ethercat" / "ethercat.pcap"
+    if not sample.exists():
+        pytest.skip("外部样本缺失")
+
+    client = TestClient(api_mod.app)
+    with sample.open("rb") as fh:
+        r = client.post("/analyze", files={"files": (sample.name, fh)},
+                        follow_redirects=False)
+    rid = r.headers["location"].rsplit("/", 1)[-1]
+    page = client.get(f"/report/{rid}")
+    assert page.status_code == 200
+    assert "未识别出已知协议" in page.text

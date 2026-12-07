@@ -57,7 +57,12 @@ def analyze_frames(frames: list[Frame], sample_files: list[str] | None = None,
     # 只排本次真正提供了样本的协议；没样本的按规范基线算出来但混进排名会误导。
     # "未识别协议"是诊断桶，不是被测对象——把它和真实协议并列排名会得出
     # "BACnet 领先未识别协议 0.0 分"这种荒谬结论。
-    ranked = [k for k, r in reports.items() if r.frames_total > 0 and k != "unknown"] or list(reports)
+    # 只排本次真正观测到的协议。绝不能"没识别出来就退回全部画像"——
+    # 那样会把从未观测过的协议按规范基线算出分数并列进排名，
+    # 用户看到的是"上传一份样本却出现八个协议的评分"，且那些判断毫无观测依据。
+    ranked = [
+        k for k, r in reports.items() if r.frames_total > 0 and k != "unknown"
+    ]
     ranking = sorted(
         ((k, reports[k].total) for k in ranked),
         key=lambda kv: (kv[1] is None, -(kv[1] or 0.0), kv[0]),

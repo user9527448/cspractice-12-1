@@ -114,6 +114,18 @@ def build_view(cmp: Comparison) -> dict:
     雷达图、条形图、最强维统计等所有下游，逐处补空值判断不可维护。
     """
     reports = [cmp.reports[k] for k, _ in cmp.ranking]
+    if not reports:
+        # 本次样本里没有任何已知协议（如 EtherCAT / POWERLINK 这类二层协议）。
+        # 明确告知"没认出来"，而不是拿规范基线凑一份看起来完整的报告。
+        unk = cmp.reports.get("unknown")
+        return {
+            "empty": True,
+            "unknown_frames": unk.frames_total if unk else 0,
+            "ranking": [], "protocols": [], "matrix": None,
+            "unassessable": [],
+            "generated_at": cmp.generated_at,
+            "sample_files": [],
+        }
     # 覆盖率不足一半的协议：证据只支撑少数几项，给总分是假精确，
     # 且不同协议会得出雷同分数（结构推断的可辨识度本来就低）。
     # 这类协议不参与排名，单列"证据不足"，并说明缺什么。
@@ -364,6 +376,20 @@ def page_report(request: Request, rid: str):
             proj = db.get_project(payload["project_id"])
         except Exception:  # noqa: BLE001
             proj = None
+    if view.get("empty"):
+        return templates.TemplateResponse(
+            request,
+            "report_empty.html",
+            {
+                "active": "analyze",
+                "rid": rid,
+                "generated_at": view["generated_at"],
+                "unknown_frames": view["unknown_frames"],
+                "sample_files": payload.get("sample_names") or [],
+                "protocols_registered": [p.name for p in profile.load()],
+            },
+        )
+
     return templates.TemplateResponse(
         request,
         "report.html",
