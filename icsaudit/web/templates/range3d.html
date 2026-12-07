@@ -5,18 +5,39 @@
 <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
     <div>
-      <h2 style="margin:0 0 4px">污水处理提升泵站 · 3D 仿真</h2>
+      <h2 style="margin:0 0 4px">{{ sc.name }} · 场景靶场</h2>
       <div class="muted small">拖拽旋转 · 滚轮缩放 · 先看正常工艺，再下发攻击看工艺后果</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
       <select id="proto" class="input" style="max-width:170px">
-        <option value="modbus">Modbus/TCP</option>
-        <option value="iec104">IEC 60870-5-104</option>
-        <option value="s7comm">S7comm</option>
+        <option value="modbus" {{ 'selected' if matrix_proto == 'modbus' }}>Modbus/TCP</option>
+        <option value="iec104" {{ 'selected' if matrix_proto == 'iec104' }}>IEC 60870-5-104</option>
+        <option value="s7comm" {{ 'selected' if matrix_proto == 's7comm' }}>S7comm</option>
       </select>
       <button class="btn" type="button" id="btn-normal">▶ 正常流程</button>
     </div>
   </div>
+
+  <details style="margin-top:12px">
+    <summary class="small muted" style="cursor:pointer">场景定义：{{ sc.vars|length }} 个工艺变量 · {{ sc.alarms|length }} 条告警规则</summary>
+    <p class="muted small" style="margin:10px 0 8px">{{ sc.brief }}</p>
+    <table style="max-width:760px">
+      <thead><tr><th>工艺变量</th><th>含义</th><th class="num">初始值</th></tr></thead>
+      <tbody>
+      {% for v in sc.vars %}
+        <tr><td class="num small">{{ v.id }}</td><td class="small">{{ v.name }}</td>
+            <td class="num small">{{ v.init }}{{ v.unit }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted small" style="margin:10px 0 0">
+      告警规则：{% for a in sc.alarms %}{{ a.text }}{% if not loop.last %}；{% endif %}{% endfor %}
+    </p>
+    <p class="muted small" style="margin:6px 0 0">
+      仿真参数：进水 {{ sc.simulation.inflow }}%/tick，每台泵排水 {{ sc.simulation.outflow_per_pump }}%/tick；
+      报警使能被关闭时，所有告警不再上报。
+    </p>
+  </details>
 
   <div id="stage" style="position:relative;margin-top:14px;border-radius:12px;overflow:hidden;
        background:#0b1220;aspect-ratio:16/9;min-height:380px">
@@ -49,11 +70,74 @@
   <div id="status" class="small muted" style="margin-top:10px;min-height:18px"></div>
 </div>
 
-<div class="card tight">
-  <div class="muted small">
-    场景参数：进水 5%/tick，每台泵排水 3%/tick，液位 &gt;90% 溢流告警、&lt;10% 空转告警。
-    正常工况下单泵运行，液位缓慢上升；停泵后失去排水能力，液位快速逼近溢流线。
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+    <h2 style="margin:0">三协议攻击矩阵</h2>
+    <div class="muted small">同一场景、同一批用例，只换协议</div>
   </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
+    {% for p, name in [('modbus','Modbus/TCP'), ('iec104','IEC 60870-5-104'), ('s7comm','S7comm')] %}
+    <a class="btn sm {{ '' if matrix_proto == p else 'ghost' }}"
+       href="/range3d?matrix={{ p }}{% if result %}#matrix{% endif %}">跑 {{ name }}</a>
+    {% endfor %}
+    <a class="btn sm ghost" href="/chain">看每条用例的完整链路 →</a>
+  </div>
+
+  {% if error %}<div class="alert">执行失败：{{ error }}</div>{% endif %}
+
+  {% if result %}
+  <div id="matrix">
+    <div class="meta-band">
+      <span>协议 <b>{{ result.protocol }}</b></span>
+      <span class="sep">|</span>
+      <span>基线液位 <b>{{ result.baseline.level }}%</b></span>
+      <span class="sep">|</span>
+      <span>基线告警 <b>{{ result.baseline.alarms|length }}</b> 条</span>
+      <span class="sep">|</span>
+      <span>正常流程 <b>{{ result.baseline.operations|length }}</b> 步</span>
+    </div>
+    <table>
+      <thead><tr><th class="num" style="width:64px">编号</th><th>用例</th><th>类别</th><th style="width:74px">结果</th><th>说明</th></tr></thead>
+      <tbody>
+      {% for o in result.outcomes %}
+        <tr>
+          <td class="num">{{ o.id }}</td>
+          <td>{{ o.name }}</td>
+          <td class="small">{{ o.category_name }}</td>
+          <td>
+            {% if o.skipped %}<span class="tag f">不适用</span>
+            {% elif o.success %}<span class="tag low">得手</span>
+            {% else %}<span class="tag s">被拒</span>{% endif %}
+          </td>
+          <td class="small">{{ o.detail }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+
+    <h3>折算指标</h3>
+    <table style="max-width:560px">
+      <thead><tr><th>指标</th><th class="num">得分</th><th>依据</th></tr></thead>
+      <tbody>
+      {% for iid, info in result.indicators.items() if not iid.startswith('_') %}
+        <tr><td>{{ iid }}</td><td class="num"><strong>{{ info.score }}</strong></td>
+            <td class="small">{{ info.detail }}（成功率 {{ info.success_rate }}）</td></tr>
+      {% endfor %}
+      {% if result.indicators._recon %}
+        <tr><td>暴露面</td><td class="num">—</td>
+            <td class="small">{{ result.indicators._recon.detail }}</td></tr>
+      {% endif %}
+      </tbody>
+    </table>
+    <p class="muted small" style="margin-top:10px">
+      协议层：接受写入 {{ result.robustness.writes_accepted }} 次，
+      拒绝异常请求 {{ result.robustness.rejected }} 次，鉴权 {{ result.robustness.auth_required }} 次。
+      判定依据是工艺后果，不是响应码。
+    </p>
+  </div>
+  {% else %}
+  <p class="muted small">选一个协议执行，这里会给出 16 条用例的得手/被拒/不适用，以及折算后的指标分。</p>
+  {% endif %}
 </div>
 
 <script src="/static/vendor/three.min.js"></script>

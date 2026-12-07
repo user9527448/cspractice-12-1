@@ -5,7 +5,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: icsaudit:1.0.0
+    image: icsaudit:1.1.0
     container_name: icsaudit
     # 端口 = 学号后四位，从 .env 的 APP_PORT 读；未配置时默认 1793
     ports:

@@ -132,14 +132,23 @@ def test_web_archive_download_and_verify(tmp_path, monkeypatch):
     assert "复现一致" in v.text
 
 
-def test_web_range_runs_three_protocols(tmp_path, monkeypatch):
+def test_web_range_merged_and_runs_three_protocols():
+    """靶场与 3D 已合并：/range 永久跳转，/range3d?matrix= 直接出矩阵。"""
     from fastapi.testclient import TestClient
 
     from icsaudit import api as api_mod
 
     client = TestClient(api_mod.app)
-    assert client.get("/range").status_code == 200
+    r = client.get("/range", follow_redirects=False)
+    assert r.status_code == 308
+    assert r.headers["location"] == "/range3d"
+
+    page = client.get("/range3d")
+    assert page.status_code == 200
+    assert "场景靶场" in page.text
+
     for proto in ("modbus", "iec104", "s7comm"):
-        r = client.post("/range", data={"protocol": proto})
+        r = client.get(f"/range3d?matrix={proto}")
         assert r.status_code == 200, proto
         assert "折算指标" in r.text, proto
+        assert "三协议攻击矩阵" in r.text, proto

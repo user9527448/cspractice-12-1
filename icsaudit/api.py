@@ -455,30 +455,10 @@ def page_verify(request: Request, aid: str):
     )
 
 
-@app.get("/range", response_class=HTMLResponse)
-def page_range(request: Request, run: str = ""):
-    """靶场页。带 ?run=<protocol> 时直接执行并展示结果，便于分享链接。"""
-    from .range import scenario as scenario_mod
-    from .range import visual as visual_mod
-
-    sc, _bind = scenario_mod.load_scenario("pumpstation")
-    attacks = scenario_mod.load_attacks("pumpstation")
-    sim = scenario_mod.Sim(sc)
-    svg = visual_mod.process_svg(visual_mod.snapshot(sim))
-    result, error, protocol = None, None, run
-
-    if run in ("modbus", "iec104", "s7comm"):
-        try:
-            result = range_runner.run("pumpstation", run)
-        except Exception as exc:  # noqa: BLE001
-            error = str(exc)
-
-    return templates.TemplateResponse(
-        request,
-        "range.html",
-        {"active": "range", "sc": sc, "attacks": attacks, "result": result,
-         "protocol": protocol, "error": error, "svg": svg},
-    )
+@app.get("/range")
+def legacy_range():
+    """旧入口：靶场已与 3D 仿真合并，永久跳转。"""
+    return RedirectResponse("/range3d", status_code=308)
 
 
 @app.get("/api/v1/range/timeline")
@@ -490,27 +470,6 @@ def api_range_timeline(protocol: str = "modbus", attack: str = ""):
         return range_runner.run_timeline("pumpstation", protocol, attack)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=str(exc)) from exc
-
-
-@app.post("/range", response_class=HTMLResponse)
-def do_range(request: Request, protocol: str = Form(default="modbus")):
-    from .range import scenario as scenario_mod
-    from .range import visual as visual_mod
-
-    sc, _bind = scenario_mod.load_scenario("pumpstation")
-    attacks = scenario_mod.load_attacks("pumpstation")
-    svg = visual_mod.process_svg(visual_mod.snapshot(scenario_mod.Sim(sc)))
-    try:
-        result = range_runner.run("pumpstation", protocol)
-        error = None
-    except Exception as exc:  # noqa: BLE001
-        result, error = None, str(exc)
-    return templates.TemplateResponse(
-        request,
-        "range.html",
-        {"active": "range", "sc": sc, "attacks": attacks,
-         "result": result, "protocol": protocol, "error": error, "svg": svg},
-    )
 
 
 @app.get("/chain", response_class=HTMLResponse)
@@ -544,14 +503,22 @@ def page_chain(request: Request):
 
 
 @app.get("/range3d", response_class=HTMLResponse)
-def page_range3d(request: Request):
-    """3D 仿真靶场：可旋转缩放的工艺场景 + 攻击回放。"""
+def page_range3d(request: Request, matrix: str = ""):
+    """场景靶场：3D 工艺演示 + 三协议攻击矩阵，一个入口两件事。"""
     from .range import scenario as scenario_mod
 
-    _sc, _bind = scenario_mod.load_scenario("pumpstation")
+    sc, _bind = scenario_mod.load_scenario("pumpstation")
     attacks = scenario_mod.load_attacks("pumpstation")
+    result, error = None, None
+    if matrix in ("modbus", "iec104", "s7comm"):
+        try:
+            result = range_runner.run("pumpstation", matrix)
+        except Exception as exc:  # noqa: BLE001
+            error = str(exc)
     return templates.TemplateResponse(
-        request, "range3d.html", {"active": "range3d", "attacks": attacks}
+        request, "range3d.html",
+        {"active": "range3d", "attacks": attacks, "sc": sc,
+         "result": result, "matrix_proto": matrix, "error": error},
     )
 
 
