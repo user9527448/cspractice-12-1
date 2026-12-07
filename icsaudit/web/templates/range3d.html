@@ -48,6 +48,18 @@
     <div id="banner" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
          color:#fecaca;font:600 15px system-ui;background:rgba(127,29,29,.72);
          padding:10px 18px;border-radius:10px;display:none"></div>
+
+    <div id="stageTag" style="position:absolute;left:14px;top:64px;
+         color:#0b1220;font:600 12px system-ui;background:#7dd3fc;padding:4px 12px;
+         border-radius:999px;display:none"></div>
+
+    <div id="chainPanel" style="position:absolute;right:12px;top:12px;width:266px;
+         background:rgba(2,6,23,.82);border:1px solid rgba(125,211,252,.28);
+         border-radius:10px;padding:10px 12px;color:#cbd5e1;font:11px/1.55 system-ui;
+         display:none;max-height:calc(100% - 24px);overflow:auto">
+      <div style="font-weight:700;color:#7dd3fc;margin-bottom:6px" id="chainTitle">攻击链路</div>
+      <div id="chainSteps"></div>
+    </div>
   </div>
 
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center">
@@ -474,6 +486,93 @@
   cone.visible = false;
   scene.add(cone);
 
+  // ---------------- 攻击链路可视化：攻击者 → 缺失的认证检查 → PLC ----------------
+
+  // PLC 控制柜（攻击目标）
+  var plcMat = new THREE.MeshStandardMaterial({ color: 0x9fb3c8, roughness: 0.5, metalness: 0.45 });
+  var cabinet = new THREE.Mesh(new THREE.BoxGeometry(0.78, 1.15, 0.5), plcMat);
+  cabinet.position.set(3.35, 0.58, 1.85);
+  cabinet.castShadow = true;
+  scene.add(cabinet);
+  var screenMat = new THREE.MeshStandardMaterial({
+    color: 0x0f766e, emissive: 0x14b8a6, emissiveIntensity: 0.6, roughness: 0.3
+  });
+  var screen = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.42), screenMat);
+  screen.position.set(3.35, 0.84, 2.12);
+  scene.add(screen);
+
+  // 攻击者（场景外的红色终端）
+  var attacker = new THREE.Group();
+  var atkBase = new THREE.Mesh(
+    new THREE.BoxGeometry(0.9, 0.42, 0.62),
+    new THREE.MeshStandardMaterial({ color: 0x7f1d1d, emissive: 0x450a0a, emissiveIntensity: 0.7, roughness: 0.6 })
+  );
+  atkBase.position.y = 0.21;
+  atkBase.castShadow = true;
+  attacker.add(atkBase);
+  var atkScreen = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.66, 0.36),
+    new THREE.MeshBasicMaterial({ color: 0xef4444 })
+  );
+  atkScreen.position.set(0, 0.42, 0.32);
+  atkScreen.rotation.x = -0.55;
+  attacker.add(atkScreen);
+  attacker.position.set(-5.9, 0, 3.4);
+  attacker.visible = false;
+  scene.add(attacker);
+
+  // 攻击路径（虚线）
+  var ATK_FROM = new THREE.Vector3(-5.6, 0.55, 3.3);
+  var ATK_TO = new THREE.Vector3(3.35, 0.84, 2.05);
+  var atkCurve = new THREE.QuadraticBezierCurve3(
+    ATK_FROM,
+    new THREE.Vector3(-1.2, 3.9, 2.4),
+    ATK_TO
+  );
+  var pathMat = new THREE.LineDashedMaterial({
+    color: 0xef4444, dashSize: 0.34, gapSize: 0.2, transparent: true, opacity: 0.8
+  });
+  var pathLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(atkCurve.getPoints(60)), pathMat);
+  pathLine.computeLineDistances();
+  pathLine.visible = false;
+  scene.add(pathLine);
+
+  // "认证检查"位置：协议没有这一环，所以画成一个空的框
+  var gateMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.3 });
+  var gate = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.035, 8, 36), gateMat);
+  gate.position.copy(atkCurve.getPoint(0.42));
+  gate.lookAt(atkCurve.getPoint(0.5));
+  gate.visible = false;
+  scene.add(gate);
+
+  // 飞行中的攻击报文
+  var packetMat = new THREE.MeshStandardMaterial({
+    color: 0xfca5a5, emissive: 0xff2d2d, emissiveIntensity: 2.4, roughness: 0.3
+  });
+  var packet = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), packetMat);
+  packet.visible = false;
+  scene.add(packet);
+
+  // 报文标签
+  var packetTag = document.createElement('div');
+  packetTag.style.position = 'absolute';
+  packetTag.style.transform = 'translate(-50%,-160%)';
+  packetTag.style.background = 'rgba(127,29,29,.9)';
+  packetTag.style.border = '1px solid rgba(252,165,165,.6)';
+  packetTag.style.color = '#fecaca';
+  packetTag.style.font = '11px ui-monospace,Consolas,monospace';
+  packetTag.style.padding = '2px 6px';
+  packetTag.style.borderRadius = '4px';
+  packetTag.style.whiteSpace = 'nowrap';
+  packetTag.style.display = 'none';
+  labelLayer.appendChild(packetTag);
+
+  // 攻击链路状态
+  var chainState = { active: false, t: 0, from: 0, to: 0, cabinetFlash: 0 };
+  // 慢放倍数：?slow=4 让报文飞行与阶段切换放慢，便于现场讲解
+  var SLOW = Math.max(1, Math.min(10,
+    Number((location.search.match(/[&?]slow=([\d.]+)/) || [])[1]) || 1));
+
   // ------------------------------------------------------------------ 状态量
   var state = { level: 55, flow: 3, pump1: 1, pump2: 0, valve: 1, alarm: false };
   var shown = { level: 55 };
@@ -618,34 +717,131 @@
       + (extra ? '<br><span style="color:#94a3b8">' + extra + '</span>' : '');
   }
 
+  // ------------------------------------------------------------ 攻击链路演示
+  var CHAINS = {{ chains|tojson }};
+  var STAGES = ['defect', 'technique', 'action', 'reaction', 'process', 'business'];
+  var STAGE_LABEL = ['① 协议缺陷', '② 利用技术', '③ 攻击动作', '④ 设备反应', '⑤ 工艺后果', '⑥ 业务影响'];
+  var stageTimers = [];
+  var chainEl = document.getElementById('chainPanel');
+  var chainSteps = document.getElementById('chainSteps');
+  var chainTitle = document.getElementById('chainTitle');
+  var stageTag = document.getElementById('stageTag');
+
+  function clearStageTimers() {
+    stageTimers.forEach(function (t) { clearTimeout(t); });
+    stageTimers = [];
+  }
+
+  function renderChain(id) {
+    var c = CHAINS[id] || {};
+    var ch = c.chain || {};
+    chainTitle.textContent = id + ' ' + (c.name || '');
+    chainSteps.innerHTML = STAGES.map(function (k, idx) {
+      return '<div class="cstep" data-k="' + k + '" style="padding:5px 7px;margin-bottom:5px;'
+        + 'border-radius:5px;border-left:3px solid transparent;opacity:.32;transition:.25s">'
+        + '<div style="color:#7dd3fc;font-weight:600;margin-bottom:1px">' + STAGE_LABEL[idx] + '</div>'
+        + '<div style="color:#cbd5e1">' + (ch[k] || '') + '</div></div>';
+    }).join('');
+    chainEl.style.display = 'block';
+  }
+
+  function setStage(k) {
+    var rows = chainSteps.querySelectorAll('.cstep');
+    Array.prototype.forEach.call(rows, function (r) {
+      var on = r.getAttribute('data-k') === k;
+      r.style.opacity = on ? '1' : '.32';
+      r.style.borderLeftColor = on ? '#7dd3fc' : 'transparent';
+      r.style.background = on ? 'rgba(125,211,252,.10)' : 'transparent';
+    });
+    var idx = STAGES.indexOf(k);
+    if (idx >= 0) { stageTag.textContent = STAGE_LABEL[idx]; stageTag.style.display = 'block'; }
+  }
+
+  function startPacket() {
+    packetTag.textContent = 'FC5 写线圈 · 无鉴权校验';
+    packet.visible = true;
+    packetTag.style.display = 'block';
+    chainState.from = performance.now();
+    chainState.t = 0;
+  }
+
+  function startFrames(frames, d, attackId) {
+    var i = 0;
+    applyState(frames[0]);
+    timer = setInterval(function () {
+      i++;
+      if (i >= frames.length) {
+        clearInterval(timer); timer = null;
+        var last = frames[frames.length - 1];
+        var fired = (d.alarms && d.alarms.length) ? d.alarms.join('/') : '';
+        if (attackId) {
+          setStage('business');
+          statusEl.textContent = d.detail + '｜最终液位 ' + last.level.toFixed(1) + '%'
+            + (fired ? '，触发告警 ' + fired : '，无告警');
+        } else {
+          statusEl.textContent = '正常流程：液位 ' + frames[0].level.toFixed(1) + '% → '
+            + last.level.toFixed(1) + '%' + (fired ? '，触发告警 ' + fired : '，无告警');
+        }
+        return;
+      }
+      applyState(frames[i]);
+    }, 300);
+  }
+
   window.play = function (attackId) {
     var proto = document.getElementById('proto').value;
+    clearStageTimers();
+    if (timer) { clearInterval(timer); timer = null; }
+
+    var isAttack = !!attackId;
+    attacker.visible = isAttack;
+    pathLine.visible = isAttack;
+    gate.visible = isAttack;
+    packet.visible = false;
+    packetTag.style.display = 'none';
+    chainState.active = isAttack;
+    chainState.cabinetFlash = 0;
+    if (!isAttack) {
+      chainEl.style.display = 'none';
+      stageTag.style.display = 'none';
+    }
+
     fetch('/api/v1/range/timeline?protocol=' + proto + '&attack=' + encodeURIComponent(attackId || ''))
       .then(function (r) { if (!r.ok) throw new Error('请求失败'); return r.json(); })
       .then(function (d) {
-        var frames = (attackId ? d.attack : d.normal) || [];
+        var frames = (isAttack ? d.attack : d.normal) || [];
         if (!frames.length) return;
-        if (timer) { clearInterval(timer); timer = null; }
-        statusEl.textContent = attackId
-          ? ('执行：' + d.attack_name + '（' + d.attack_kind + '）')
-          : '播放：正常工艺流程';
-        var i = 0;
+
+        if (!isAttack) {
+          statusEl.textContent = '播放：正常工艺流程';
+          startFrames(frames, d, '');
+          return;
+        }
+
+        renderChain(attackId);
+        statusEl.textContent = '执行：' + d.attack_name + '（' + d.attack_kind + '）';
         applyState(frames[0]);
-        timer = setInterval(function () {
-          i++;
-          if (i >= frames.length) {
-            clearInterval(timer); timer = null;
-            var last = frames[frames.length - 1];
-            var fired = (d.alarms && d.alarms.length) ? d.alarms.join('/') : '';
-            statusEl.textContent = attackId
-              ? (d.detail + '｜最终液位 ' + last.level.toFixed(1) + '%'
-                 + (fired ? '，触发告警 ' + fired : '，无告警'))
-              : ('正常流程：液位 ' + frames[0].level.toFixed(1) + '% → '
-                 + last.level.toFixed(1) + '%' + (fired ? '，触发告警 ' + fired : '，无告警'));
-            return;
-          }
-          applyState(frames[i]);
-        }, 340);
+
+        // ① 协议缺陷：认证检查这一环是空的
+        setStage('defect');
+        stageTimers.push(setTimeout(function () {
+          // ② 利用技术 → ③ 攻击动作：报文起飞
+          setStage('technique');
+          stageTimers.push(setTimeout(function () { setStage('action'); startPacket(); }, 240 * SLOW));
+        }, 950 * SLOW));
+
+        // ④ 设备反应：报文抵达 PLC，无鉴权直接执行
+        stageTimers.push(setTimeout(function () {
+          packet.visible = false;
+          packetTag.style.display = 'none';
+          chainState.cabinetFlash = 1;
+          setStage('reaction');
+          // ⑤ 工艺后果：开始回放工艺帧
+          stageTimers.push(setTimeout(function () {
+            setStage('process');
+            startFrames(frames, d, attackId);
+          }, 760 * SLOW));
+        }, (950 + 240 + 1500) * SLOW + 60));
       })
       .catch(function (e) { statusEl.textContent = '执行失败：' + e.message; });
   };
@@ -681,6 +877,33 @@
       alarmLight.intensity = 2.4 + Math.sin(t * 7) * 1.5;
     }
     waterMat.emissiveIntensity = 0.45 + Math.sin(performance.now() / 900) * 0.1;
+    // 攻击链路动画：报文飞行、空门呼吸、PLC 被写入时闪红
+    if (chainState.active) {
+      if (packet.visible && chainState.from) {
+        var pr = Math.min(1, (performance.now() - chainState.from) / (1500 * SLOW));
+        chainState.t = pr;
+        packet.position.copy(atkCurve.getPoint(pr));
+        var pv = packet.position.clone().project(camera);
+        packetTag.style.left = ((pv.x * 0.5 + 0.5) * host.clientWidth) + 'px';
+        packetTag.style.top = ((-pv.y * 0.5 + 0.5) * host.clientHeight) + 'px';
+        packetTag.style.display = pr < 1 ? 'block' : 'none';
+        packet.rotation.x += 0.12; packet.rotation.y += 0.16;
+      }
+      if (gate.visible) {
+        var gt = performance.now();
+        gateMat.opacity = 0.18 + 0.20 * (0.5 + 0.5 * Math.sin(gt / 260));
+        gate.scale.setScalar(1 + 0.05 * Math.sin(gt / 300));
+      }
+      if (chainState.cabinetFlash > 0) {
+        chainState.cabinetFlash = Math.max(0, chainState.cabinetFlash - 0.02);
+        screenMat.emissive.setHex(chainState.cabinetFlash > 0.05 ? 0xef4444 : 0x14b8a6);
+        screenMat.emissiveIntensity = 0.6 + chainState.cabinetFlash * 3.4;
+      } else {
+        screenMat.emissive.setHex(0x14b8a6);
+        screenMat.emissiveIntensity = 0.6;
+      }
+    }
+
     drawLabels();
     hudText(null);
     renderer.render(scene, camera);

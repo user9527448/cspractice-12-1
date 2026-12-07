@@ -515,9 +515,11 @@ def page_range3d(request: Request, matrix: str = ""):
             result = range_runner.run("pumpstation", matrix)
         except Exception as exc:  # noqa: BLE001
             error = str(exc)
+    chains = {a["id"]: {"name": a.get("name", ""), "chain": a.get("chain", {})}
+              for a in attacks}
     return templates.TemplateResponse(
         request, "range3d.html",
-        {"active": "range3d", "attacks": attacks, "sc": sc,
+        {"active": "range3d", "attacks": attacks, "sc": sc, "chains": chains,
          "result": result, "matrix_proto": matrix, "error": error},
     )
 
