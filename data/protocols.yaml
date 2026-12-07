@@ -16,6 +16,7 @@ protocols:
     short: Modbus
     transport: tcp
     ports: [502]
+    min_bytes: 11
     parser: modbus
     # 分帧声明：长度字段在 offset 4（2 字节大端），整帧长度 = 该值 + 6
     framing: {offset: 4, size: 2, endian: big, adjust: 6, min: 8}
@@ -30,6 +31,7 @@ protocols:
     short: S7comm
     transport: tcp
     ports: [102]
+    min_bytes: 14
     parser: s7comm
     # TPKT 头部第 3-4 字节即整帧长度
     framing: {offset: 2, size: 2, endian: big, adjust: 0, min: 7}
@@ -46,6 +48,7 @@ protocols:
     short: IEC 104
     transport: tcp
     ports: [2404]
+    min_bytes: 6
     parser: iec104
     # APDU 长度字段在第 2 字节，整帧长度 = 该值 + 2
     framing: {offset: 1, size: 1, endian: big, adjust: 2, min: 6}
@@ -61,7 +64,59 @@ protocols:
     short: DNP3
     transport: tcp
     ports: [20000]
+    min_bytes: 10
     parser: ""
     signature:
       - {op: equals, offset: 0, value: "0564", weight: 0.9, note: "起始字节 0x0564"}
       - {op: in_range, offset: 2, low: 5, high: 255, weight: 0.1, note: "长度字段合理"}
+
+  # ---------- 以下为预置三协议之外、用外部样本验证过的协议画像 ----------
+  # 只做识别，不接专用解析器：字段交给通用结构推断，未核实的能力项标"不可评"。
+
+  - id: bacnet
+    name: BACnet/IP
+    short: BACnet
+    transport: udp
+    ports: [47808]
+    parser: ""
+    min_bytes: 8
+    signature:
+      - {op: equals, offset: 0, value: "81", weight: 0.5, note: "BVLC 类型 0x81（BACnet/IP）"}
+      - {op: in_range, offset: 1, low: 0, high: 15, weight: 0.3, note: "BVLC 功能码 0..15"}
+
+  - id: enip
+    name: EtherNet/IP (CIP)
+    short: EtherNet/IP
+    transport: tcp
+    ports: [44818]
+    parser: ""
+    min_bytes: 10
+    signature:
+      - {op: equals, offset: 0, value: "00", weight: 0.3, note: "封装头保留字节 0x00"}
+      - {op: in_range, offset: 1, low: 4, high: 112, weight: 0.4,
+         note: "封装命令：ListIdentity 0x63 / RegisterSession 0x65 / SendRRData 0x6F"}
+      - {op: length_match, offset: 2, size: 2, endian: little, adjust: 0, tol: 0,
+         weight: 0.3, note: "封装长度字段自洽"}
+
+  - id: hartip
+    name: HART-IP
+    short: HART-IP
+    transport: tcp
+    ports: [5094]
+    parser: ""
+    min_bytes: 8
+    signature:
+      - {op: equals, offset: 0, value: "01", weight: 0.4, note: "HART-IP 版本 1"}
+      - {op: in_range, offset: 1, low: 0, high: 2, weight: 0.3, note: "消息类型 0..2"}
+
+  - id: fins
+    name: FINS (Omron)
+    short: FINS
+    transport: udp
+    ports: [9600]
+    parser: ""
+    min_bytes: 10
+    signature:
+      - {op: in_range, offset: 0, low: 128, high: 129, weight: 0.4, note: "ICF 0x80/0x81"}
+      - {op: equals, offset: 1, value: "00", weight: 0.2, note: "RSV=0"}
+      - {op: equals, offset: 2, value: "02", weight: 0.2, note: "GCT=2"}

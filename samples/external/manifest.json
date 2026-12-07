@@ -1,0 +1,154 @@
+{
+  "fetched_at": "2026-12-07T15:43:30+08:00",
+  "source": "https://github.com/automayt/ICS-pcap",
+  "note": "仓库用 Git LFS，经 media.githubusercontent.com 取真实内容并校验 pcap 魔数",
+  "protocols": {
+    "MODBUS": 2,
+    "S7": 2,
+    "IEC 60870": 1,
+    "DNP3": 2,
+    "BACNET": 2,
+    "ETHERNET_IP": 2,
+    "EIP": 2,
+    "HART IP": 1,
+    "FINS (OMRON)": 1,
+    "TRIDIUM": 2,
+    "POWERLINK": 1,
+    "ETHERCAT": 1
+  },
+  "files": [
+    {
+      "protocol": "MODBUS",
+      "file": "MODBUS-TestDataPart1.pcap",
+      "source": "https://github.com/automayt/ICS-pcap/blob/master/MODBUS/MODBUS-TestDataPart1/MODBUS-TestDataPart1.pcap",
+      "size": 10181,
+      "sha256": "94942b3d014810710f50836c95d3faf6df6e6370a6560bae541397c1df50213d"
+    },
+    {
+      "protocol": "MODBUS",
+      "file": "MODBUS-TestDataPart2.pcap",
+      "source": "https://github.com/automayt/ICS-pcap/blob/master/MODBUS/MODBUS-TestDataPart2/MODBUS-TestDataPart2.pcap",
+      "size": 27764,
+      "sha256": "f7cca627fe9b740b5881e8b33b4143b59158240192ecbf5caa727a7dda35d110"
+    },
+    {
+      "protocol": "S7",
+      "file": "1-S7comm-VarService-Read-DB1DBD0.pcap",
+      "source": "https://github.com/automayt/ICS-pcap/blob/master/S7/1-S7comm-VarService-Read-DB1DBD0/1-S7comm-VarService-Read-DB1DBD0.pcap",
+      "size": 3469,
+      "sha256": "0e9583b7e3d9df9f572e02e90329523281a9d149d9ee862ca16d0d4ad0c686b0"
+    },
+    {
+      "protocol": "S7",
+      "file": "2-S7comm-VarService-CyclicData-1s.pcap",
+      "source": "https://github.com/automayt/ICS-pcap/blob/master/S7/2-S7comm-VarService-CyclicData-1s/2-S7comm-VarService-CyclicData-1s.pcap",
+      "size": 72518,
+      "sha256": "a5d778c725c34313883849eda83d62e184ffdc712bed18dcca2e96d068257147"
+    },
+    {
+      "protocol": "IEC 60870",
+      "file": "iec104.pcap",
+      "source": "https://github.com/automayt/ICS-pcap/blob/master/IEC 60870/iec104/iec104.pcap",
+      "size": 10135,
+      "sha256": "a78aa971adc51e54413a865937f1799ef57118d397cef57ccd93a358ed5b85d6"
+    },
+    {
+      "protocol": "DNP3",
+      "file": "DNP3-Malformed.pcap",
+      "source": "https://github.com/automayt/ICS-pcap/blob/master/DNP3/DNP3-Malformed/DNP3-Malformed.pcap",
+      "size": 21136,
+      "sha256": "6a7cf45527b7e7bd58bd0cbd861e13f7c51d181f6512c92921582270f940ac00"
+    },
+    {
+      "protocol": "DNP3",
+      "file": "DNP3-Read.pcap",
+      "source": "https://github.com/automayt/ICS-pcap/blob/master/DNP3/DNP3-Read/DNP3-Read.pcap",
+      "size": 603,
+      "sha256": "66f460ea8d274085f7b478a73bab987d79cfe062653fb36bdefc5fe942240fbe"
+    },
+    {
+      "protocol": "BACNET",
+      "file": "BACnet-BBMD-on-same-subnet.pcap",
+      "source": "https://github.com/automayt/ICS-pcap/blob/master/BACNET/BACnet-BBMD-on-same-subnet/BACnet-BBMD-on-same-subnet.pcap",
+      "size": 1298,
+      "sha256": "206d976d00202045a45e167b735b46ec9b51ef562e41f31077887cfb4fd2bc91"
+    },
+    {
+      "protocol": "BACNET",
+      "file": "BACnet-MSTP-SNAP-Mixed.pcap",
+      "source": "https://github.com/automayt/ICS-pcap/blob/master/BACNET/BACnet-MSTP-SNAP-Mixed/BACnet-MSTP-SNAP-Mixed.pcap",
+      "size": 113787,
+      "sha256": "72003d0d4852941a44cf10fe48bc27e461a20a31f808a9de4505f64bdb5c843c"
+    },
+    {
+      "protocol": "ETHERNET_IP",
+      "file": "mb.pcap",
+      "source": "https://github.com/automayt/ICS-pcap/blob/master/ETHERNET_IP/mb/mb.pcap",
+      "size": 7684492,
+      "sha256": "fc91932509a2a777dee0004cb686e92180aae2ad34d8eb3a447573e46091d41d"
+    },
+    {
+      "protocol": "ETHERNET_IP",
+      "file": "talabor1_1.pcap",
+      "source": "https://github.com/automayt/ICS-pcap/blob/master/ETHERNET_IP/talabor1_1/talabor1_1.pcap",
+      "size": 39457,
+      "sha256": "afab219e4df5db70c48af4551de21d9bd122dfe30e75d110db76baf11f2869aa"
+    },
+    {
+      "protocol": "EIP",
+      "file": "EIP-ChangeDateAttempt.pcap",
+      "source": "https://github.com/automayt/ICS-pcap/blob/master/EIP/EIP-ChangeDateAttempt/EIP-ChangeDateAttempt.pcap",
+      "size": 57778,
+      "sha256": "0a29fc866bbb266e34a8cd858c4b8d5a5e1a04cfddddcaeedf66bbc3b5177432"
+    },
+    {
+      "protocol": "EIP",
+      "file": "EIP-ChangePortConfigurationAttempt.pcap",
+      "source": "https://github.com/automayt/ICS-pcap/blob/master/EIP/EIP-ChangePortConfigurationAttempt/EIP-ChangePortConfigurationAttempt.pcap",
+      "size": 4094337,
+      "sha256": "5016803f957b1c6ed09f4cf28787bffcc42684dc18bf61620f6edc7e29d3aa64"
+    },
+    {
+      "protocol": "HART IP",
+      "file": "hart_ip.pcap",
+      "source": "https://github.com/automayt/ICS-pcap/blob/master/HART IP/hart_ip/hart_ip.pcap",
+      "size": 11932,
+      "sha256": "dda914bff86358caf5bc6e3ed06814124104ecb0eff71e5c7e806fe1b24a09a6"
+    },
+    {
+      "protocol": "FINS (OMRON)",
+      "file": "omron.pcap",
+      "source": "https://github.com/automayt/ICS-pcap/blob/master/FINS (OMRON)/omron/omron.pcap",
+      "size": 20831,
+      "sha256": "561fa39d9680bf88addffefc10a5479d74ec92a3defa96454b7d5e08fcc6bd5d"
+    },
+    {
+      "protocol": "TRIDIUM",
+      "file": "plugfest-tridium-1.pcap",
+      "source": "https://github.com/automayt/ICS-pcap/blob/master/TRIDIUM/plugfest-tridium-1/plugfest-tridium-1.pcap",
+      "size": 584872,
+      "sha256": "54646e0a5d134362d50295208074fa7913166e07352fb8011f3cdb801dd681af"
+    },
+    {
+      "protocol": "TRIDIUM",
+      "file": "plugfest-tridium-2.pcap",
+      "source": "https://github.com/automayt/ICS-pcap/blob/master/TRIDIUM/plugfest-tridium-2/plugfest-tridium-2.pcap",
+      "size": 52776,
+      "sha256": "2effbe74bedc7db14c8c75a207051758c0ab6bc853717d57dbeb4e3dfbfb9a0b"
+    },
+    {
+      "protocol": "POWERLINK",
+      "file": "epl.pcap",
+      "source": "https://github.com/automayt/ICS-pcap/blob/master/POWERLINK/epl/epl.pcap",
+      "size": 130748,
+      "sha256": "ab0d87f38213b5b8ab336b04e4ea268fc3c01e1368c61c139360d6c55e988fdd"
+    },
+    {
+      "protocol": "ETHERCAT",
+      "file": "ethercat.pcap",
+      "source": "https://github.com/automayt/ICS-pcap/blob/master/ETHERCAT/ethercat/ethercat.pcap",
+      "size": 157462,
+      "sha256": "c2c5699ebed47a578e16558b4932ec941cfb16604ff6de0ee42ff5027a24dd37"
+    }
+  ]
+}

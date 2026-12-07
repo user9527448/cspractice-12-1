@@ -26,6 +26,7 @@ class ProtocolProfile:
     parser: str
     transport: str = "tcp"
     signature: list[dict] = field(default_factory=list)
+    min_bytes: int = 0
 
     @property
     def has_parser(self) -> bool:
@@ -145,23 +146,46 @@ def eval_signature(payload: bytes, rules: list[dict]) -> tuple[float, list[str]]
     return score, notes
 
 
+# 端口不符时的额外门槛：只靠特征巧合不得断言协议
+OFFPORT_NEED = 0.90
+
+
 def detect(payload: bytes, sport: int = 0, dport: int = 0) -> Detection:
-    """先看深度特征，特征不足再看端口。"""
+    """先看深度特征，特征不足再看端口。
+
+    端口不符时把门槛抬到 0.90：真实抓包里协议跑在非标准端口是有的，
+    不能一律否决；但 0.6~0.9 的"凑巧命中"必须压掉——
+    用 EtherNet/IP 的样本实测，原来的 0.6 门槛会把它误判成 Modbus 与 S7comm。
+    """
     th = threshold()
     scores: dict[str, float] = {}
+    needs: dict[str, float] = {}
     reasons: dict[str, list[str]] = {}
 
+    plen = len(payload)
     for p in load():
+        # 长度闸门：短帧上的字节巧合最容易造成误判，先按协议最小报文长度挡掉
+        if p.min_bytes and plen < p.min_bytes:
+            scores[p.id] = 0.0
+            needs[p.id] = th
+            reasons[p.id] = [f"长度 {plen} < 最小 {p.min_bytes}"]
+            continue
         s, notes = eval_signature(payload, p.signature)
+        port_known = bool(sport or dport)
+        # 调用方没给端口信息时不加罚，只有在明确知道端口不符时才抬门槛
+        port_ok = ((not p.ports) or (not port_known)
+                   or (sport in p.ports) or (dport in p.ports))
         scores[p.id] = s
+        needs[p.id] = th if port_ok else max(th, OFFPORT_NEED)
         reasons[p.id] = notes
 
     if scores:
         best = max(scores, key=lambda k: scores[k])
-        if scores[best] >= th:
-            return Detection(
-                best, min(1.0, scores[best]), scores, "；".join(reasons[best]) or "特征命中"
-            )
+        if scores[best] >= needs[best]:
+            why = "；".join(reasons[best]) or "特征命中"
+            if needs[best] > th:
+                why += f"（端口之外的高置信命中，需 ≥{OFFPORT_NEED:.2f}）"
+            return Detection(best, min(1.0, scores[best]), scores, why)
 
     ports = port_map()
     for port in (dport, sport):
