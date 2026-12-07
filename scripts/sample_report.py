@@ -53,15 +53,18 @@ def scan() -> list[dict]:
     return rows
 
 
-def scored(path: Path) -> dict | None:
+def scored(path: Path, want: str) -> dict | None:
+    """按指定协议取评分，而不是取排名第一的那个。
+
+    混合抓包里往往同时有多个协议，取 ranking[0] 会把 A 协议的分数挂到 B 协议名下。
+    """
     try:
         with contextlib.redirect_stderr(io.StringIO()):
             cmp = analyze.analyze_paths([str(path)])
-        best = cmp.ranking[0] if cmp.ranking else None
-        if not best:
+        rep = cmp.reports.get(want)
+        if rep is None or not rep.frames_total:
             return None
-        key, total = best
-        rep = cmp.reports[key]
+        key, total = want, rep.total
         return {
             "key": key,
             "name": rep.display_name,
@@ -94,7 +97,7 @@ def main() -> int:
         for proto in r["named"]:
             if proto in seen:
                 continue
-            s = scored(r["file"])
+            s = scored(r["file"], proto)
             if s:
                 seen.add(proto)
                 snaps.append((proto, r["file"].name, s))
