@@ -89,22 +89,35 @@ def rule_sequence_strength(f: dict, p: dict) -> dict | None:
     width = f.get("seq_bitwidth", 0)
     ack = f.get("ack_observed", False)
     mono = f.get("seq_monotonic", 0.0)
+    streams = f.get("seq_streams", 1)
     ok = p.get("monotonic_ok", 0.98)
+    inferred = bool(f.get("inferred"))
 
-    if width >= 32:
+    if width >= 32 and mono >= 0.95:
         score = 3
     elif ack:
         score = 2 if mono >= ok else 1
+    elif inferred and mono >= ok:
+        # 无能力基线时，只能按结构强度判：流内长期严格递增，说明这个字段
+        # 确实承担序号职责（而不是仅用于请求-响应配对的事务号）。
+        # 注意这条只对"推断"生效——有解析器的协议，序号语义由规范与解析器确定，
+        # 不能因为单调率高就上浮（Modbus 的事务号同样单调，但它只是配对用）。
+        score = 2
     else:
         score = 1
 
     ev = [
-        f"序号位宽 {width} bit，{f.get('seq_streams', 1)} 条单向流，"
+        f"序号位宽 {width} bit，{streams} 条单向流，"
         f"流内连续性 {mono:.1%}，对端确认 {'有' if ack else '无'}"
     ]
     note = ""
     if ack and mono < ok:
         note = "样本中序号连续性异常，疑似重放或丢帧，据此下调"
+    elif inferred and score == 1:
+        note = ("流内连续性偏低，该字段更像请求-响应配对用的事务号，"
+                "而非被强制校验的序号，故维持 1 分")
+    elif inferred and score == 2:
+        note = "无规范依据，按流内连续性判定；补能力基线后可据规范复核"
     return {"score": score, "n": f.get("n_decoded", 0), "evidence": ev, "note": note}
 
 

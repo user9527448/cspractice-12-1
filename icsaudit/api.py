@@ -127,8 +127,14 @@ def build_view(cmp: Comparison) -> dict:
         if r.total is None or r.coverage < 0.5
     ]
 
+    # 覆盖率不足的协议排在后面：它们的参考分只由 4 项推断得出，
+    # 若按分数直接排，会压过证据完整的协议（28.7 分但只有 4/12 项）。
+    ordered = sorted(
+        ((k, t) for k, t in cmp.ranking if t is not None),
+        key=lambda kv: ((cmp.reports[kv[0]].coverage or 0) < 0.5, -kv[1]),
+    )
     ranking = []
-    for rank, (key, total) in enumerate(cmp.ranking, 1):
+    for rank, (key, total) in enumerate(ordered, 1):
         r = cmp.reports[key]
         if total is None:
             continue

@@ -76,6 +76,9 @@ def build(cmp) -> dict:
     # 只让"有总分"的协议进入对比视图：缺能力基线且可评项为零的协议
     # 总分是 None，让它参与排名、雷达、最强维统计会把整页算崩。
     order = [k for k, total in cmp.ranking if total is not None]
+    # 低覆盖协议排在后面，避免"4/12 项推断出的参考分"抢走冠军位置
+    order.sort(key=lambda k: ((cmp.reports[k].coverage or 0) < 0.5,
+                              -(cmp.reports[k].total or 0.0)))
 
     protocols = []
     for k in order:
@@ -168,11 +171,13 @@ def build(cmp) -> dict:
 
 def _hero(protocols: list[dict], groups: list[dict], items: list[dict]) -> dict:
     winner = protocols[0]
+    peers = [p for p in protocols[1:] if not p.get("insufficient")]
+    weak = [p for p in protocols[1:] if p.get("insufficient")]
     gaps = [
         {"name": p["name"],
-                        "gap": round(winner["total"] - p["total"], 2)
-                        if (winner.get("total") is not None and p.get("total") is not None) else None}
-        for p in protocols[1:]
+         "gap": round(winner["total"] - p["total"], 2)
+         if (winner.get("total") is not None and p.get("total") is not None) else None}
+        for p in peers
     ]
 
     ranked = sorted((g for g in groups if g["delta"] > TIE_EPS), key=lambda g: -g["delta"])
@@ -186,6 +191,10 @@ def _hero(protocols: list[dict], groups: list[dict], items: list[dict]) -> dict:
         sentence = f"{winner['name']} 总分最高（{winner['total']:.1f} 分），领先 {lead}。"
     else:
         sentence = f"{winner['name']} 总分 {winner['total']:.1f} 分。"
+
+    if weak:
+        names = "、".join(p["name"] for p in weak)
+        sentence += f"另有 {len(weak)} 个协议（{names}）证据不足，仅给参考分、不参与排名。"
 
     if flat:
         num = f"{len(protocols)} 个协议" if len(protocols) > 1 else "该协议"
