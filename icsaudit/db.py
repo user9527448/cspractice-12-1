@@ -189,17 +189,20 @@ def list_assessments(project_id: str | None) -> list[dict]:
         if project_id is None:
             rows = c.execute(
                 "SELECT id,number,created_at,winner,winner_total,rubric_version,"
-                "sample_names FROM assessment WHERE project_id IS NULL "
+                "sample_names,scores_json FROM assessment WHERE project_id IS NULL "
                 "ORDER BY created_at DESC LIMIT 50"
             ).fetchall()
         else:
             rows = c.execute(
                 "SELECT id,number,created_at,winner,winner_total,rubric_version,"
-                "sample_names FROM assessment WHERE project_id=? "
+                "sample_names,scores_json FROM assessment WHERE project_id=? "
                 "ORDER BY created_at DESC",
                 (project_id,),
             ).fetchall()
     out = [dict(r) for r in rows]
+    # 解析评分快照：项目页要按协议列出横向对比与单协议导出
+    for item in out:
+        item["scores"] = json.loads(item.pop("scores_json", None) or "{}")
     # 计算相对上一次的变化，供历史表展示
     for i, item in enumerate(out):
         prev = out[i + 1] if i + 1 < len(out) else None

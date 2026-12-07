@@ -22,6 +22,8 @@ class Outcome:
     success: bool
     detail: str
     skipped: bool = False
+    tx: str = ""
+    rx: str = ""
     alarms: list = field(default_factory=list)
 
     def to_dict(self) -> dict:
@@ -29,6 +31,7 @@ class Outcome:
             "id": self.id, "name": self.name,
             "category": self.category, "category_name": self.category_name,
             "success": self.success, "skipped": self.skipped, "detail": self.detail,
+            "tx": self.tx, "rx": self.rx,
             "alarms": [a["text"] for a in self.alarms],
         }
 
@@ -75,6 +78,15 @@ def _run_one(atk: dict, sim: Sim, cli, drv) -> tuple[bool, str]:
         return drv.recon(cli, action.get("variant", "point_scan"))
 
     return False, f"未知动作类型 {kind}"
+
+
+def _hex(data) -> str:
+    """把原始字节转成便于人工复核的十六进制串。"""
+    if not data:
+        return ""
+    if isinstance(data, str):
+        data = data.encode()
+    return data.hex(" ")
 
 
 def _rate(outcomes: list[Outcome], cat: str) -> tuple[int, int]:
@@ -227,13 +239,19 @@ def run_timeline(sid: str = "pumpstation", protocol: str = "modbus",
             normal.append(vis_snapshot(sim))
 
         atk = next((a for a in load_attacks(sid) if a["id"] == attack_id), None)
+        ok, skipped = False, False
         if atk is not None:
             sim.reset(atk.get("setup"))
             after.append(vis_snapshot(sim))
-            try:
-                _ok, detail = _run_one(atk, sim, cli, drv)
-            except Exception as exc:  # noqa: BLE001
-                detail = f"执行异常：{exc}"
+            allowed = atk.get("applies_to") or list(drivers.DRIVERS)
+            if protocol not in allowed:
+                skipped = True
+                detail = f"该协议语义下不适用（适用：{'、'.join(allowed)}）"
+            else:
+                try:
+                    ok, detail = _run_one(atk, sim, cli, drv)
+                except Exception as exc:  # noqa: BLE001
+                    detail = f"执行异常：{exc}"
             for _ in range(ticks_after):
                 sim.tick()
                 after.append(vis_snapshot(sim))
@@ -255,5 +273,9 @@ def run_timeline(sid: str = "pumpstation", protocol: str = "modbus",
         "attack_kind": atk.get("category_name") if atk else "",
         "consequence": atk.get("consequence") if atk else "",
         "detail": detail,
+        "success": ok,
+        "skipped": skipped,
+        "tx": _hex(getattr(cli, "last_tx", b"")),
+        "rx": _hex(getattr(cli, "last_rx", b"")),
         "alarms": sorted({a for f in after for a in f.get("alarms", [])}),
     }

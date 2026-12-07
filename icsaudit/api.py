@@ -387,6 +387,24 @@ def page_project(request: Request, pid: str):
         raise HTTPException(status_code=500, detail=f"数据库不可用：{exc}") from exc
     if proj is None:
         raise HTTPException(status_code=404, detail="项目不存在")
+    # 最近一次测评的协议对比（取自库内评分快照，重启后仍可用）
+    proto_rows, latest_aid = [], None
+    if hist:
+        latest_aid = hist[0]["id"]
+        sc = hist[0].get("scores") or {}
+        order = [x["key"] for x in sc.get("ranking", [])]
+        for idx, key in enumerate(order, 1):
+            info = (sc.get("protocols") or {}).get(key) or {}
+            proto_rows.append({
+                "rank": idx,
+                "key": key,
+                "name": info.get("name") or key,
+                "total": info.get("total"),
+                "dims": info.get("dims") or {},
+                "items": info.get("items") or {},
+                "frames": info.get("frames"),
+            })
+
     return templates.TemplateResponse(
         request,
         "project.html",
@@ -394,10 +412,83 @@ def page_project(request: Request, pid: str):
             "active": "projects",
             "p": proj,
             "history": hist,
+            "protocols": proto_rows,
+            "latest_aid": latest_aid,
             "rubric_version": db.rubric_version(),
             "pair": (hist[0]["id"], hist[1]["id"]) if len(hist) > 1 else None,
         },
     )
+
+
+@app.get("/api/v1/assessments/{aid}/protocol/{key}/export")
+def api_single_protocol(aid: str, key: str, fmt: str = "html"):
+    """按单协议导出测评结果（数据取自库内评分快照，不依赖内存缓存）。"""
+    try:
+        rec = db.get_assessment(aid)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail=f"数据库不可用：{exc}") from exc
+    if rec is None:
+        raise HTTPException(status_code=404, detail="测评记录不存在")
+    sc = rec.get("scores") or {}
+    info = (sc.get("protocols") or {}).get(key)
+    if info is None:
+        raise HTTPException(status_code=404, detail=f"该次测评不含协议 {key}")
+
+    order = [x["key"] for x in sc.get("ranking", [])]
+    rank = order.index(key) + 1 if key in order else None
+    doc = {
+        "assessment_id": aid,
+        "number": rec.get("number"),
+        "generated_at": rec.get("created_at"),
+        "rubric_version": db.rubric_version(),
+        "protocol": key,
+        "name": info.get("name"),
+        "rank": rank,
+        "ranked_of": len(order),
+        "total": info.get("total"),
+        "dims": info.get("dims"),
+        "items": info.get("items"),
+        "frames": info.get("frames"),
+        "weights": sc.get("weights"),
+        "ranking": sc.get("ranking"),
+    }
+    if fmt == "json":
+        return JSONResponse(doc)
+    if fmt != "html":
+        raise HTTPException(status_code=400, detail="fmt 仅支持 html 或 json")
+
+    dims = doc["dims"] or {}
+    rows = "".join(
+        f"<tr><td>{k}</td><td style='text-align:right'>{v}</td></tr>"
+        for k, v in dims.items()
+    )
+    items = doc["items"] or {}
+    item_rows = "".join(
+        f"<tr><td>{k}</td><td style='text-align:right'>{v}</td></tr>"
+        for k, v in items.items()
+    )
+    html = f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<title>{doc['name']} 单协议测评报告</title>
+<style>
+ body{{font:14px/1.7 system-ui,"Microsoft YaHei";max-width:820px;margin:32px auto;padding:0 20px;color:#0f172a}}
+ h1{{font-size:20px;margin:0 0 4px}} .meta{{color:#64748b;font-size:12px;margin-bottom:20px}}
+ table{{border-collapse:collapse;width:100%;margin:10px 0 18px}}
+ th,td{{border:1px solid #e2e8f0;padding:6px 10px;font-size:13px}}
+ th{{background:#f8fafc;text-align:left}} .big{{font-size:30px;font-weight:700}}
+ h2{{font-size:15px;margin:22px 0 6px}}
+</style>
+<h1>{doc['name']} · 单协议测评报告</h1>
+<div class="meta">测评编号 {doc['number']}　报告 {doc['assessment_id']}　规则版本 v{doc['rubric_version']}　生成于 {doc['generated_at']}</div>
+<div class="big">{doc['total']}</div>
+<div class="meta">总分（0–100）　排名 {doc['rank']} / {doc['ranked_of']}</div>
+<h2>四维得分</h2><table><tr><th>维度</th><th style="text-align:right">得分</th></tr>{rows}</table>
+<h2>12 项细则</h2><table><tr><th>指标</th><th style="text-align:right">得分</th></tr>{item_rows}</table>
+<h2>本次测评的横向对比</h2>
+<table><tr><th>排名</th><th>协议</th><th style="text-align:right">总分</th></tr>
+{''.join(f"<tr><td>{i}</td><td>{x['key']}</td><td style='text-align:right'>{x['total']}</td></tr>" for i, x in enumerate(sc.get('ranking', []), 1))}
+</table>
+</html>"""
+    return Response(content=html, media_type="text/html; charset=utf-8")
 
 
 @app.get("/compare", response_class=HTMLResponse)

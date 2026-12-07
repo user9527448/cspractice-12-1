@@ -187,6 +187,8 @@ class Iec104Client:
         self.ca = ca
         self.ns = 0
         self.nr = 0
+        self.last_tx = b""
+        self.last_rx = b""
 
     def close(self) -> None:
         try:
@@ -204,6 +206,7 @@ class Iec104Client:
             if not chunk:
                 break
             body += chunk
+        self.last_rx = head + body
         return body
 
     def startdt(self) -> bool:
@@ -238,6 +241,7 @@ class Iec104Client:
             return b""
 
     def raw(self, apdu: bytes) -> bytes:
+        self.last_tx = apdu
         self.sock.sendall(apdu)
         try:
             return self._recv_apdu()

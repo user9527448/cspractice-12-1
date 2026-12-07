@@ -205,6 +205,9 @@ class ModbusClient:
         self.sock.settimeout(timeout)
         self.unit = unit
         self.tid = 0
+        # 最近一次收发的原始字节，供测评日志留证
+        self.last_tx = b""
+        self.last_rx = b""
 
     def close(self) -> None:
         try:
@@ -214,7 +217,9 @@ class ModbusClient:
 
     def _txn(self, pdu: bytes) -> bytes | None:
         self.tid = (self.tid + 1) & 0xFFFF
-        self.sock.sendall(mbap(self.tid, self.unit, pdu))
+        frame = mbap(self.tid, self.unit, pdu)
+        self.last_tx = frame
+        self.sock.sendall(frame)
         head = self.sock.recv(7)
         if len(head) < 7:
             return None
@@ -225,6 +230,7 @@ class ModbusClient:
             if not chunk:
                 break
             body += chunk
+        self.last_rx = head + body
         return body
 
     def read_holding(self, addr: int, qty: int = 1) -> list[int]:

@@ -224,6 +224,8 @@ class S7Client:
         self.sock = socket.create_connection((host, port), timeout=timeout)
         self.sock.settimeout(timeout)
         self.ref = 1
+        self.last_tx = b""
+        self.last_rx = b""
 
     def close(self) -> None:
         try:
@@ -232,7 +234,9 @@ class S7Client:
             pass
 
     def _txn(self, body: bytes) -> bytes:
-        self.sock.sendall(tpkt(body))
+        frame = tpkt(body)
+        self.last_tx = frame
+        self.sock.sendall(frame)
         head = self.sock.recv(4)
         if len(head) < 4:
             return b""

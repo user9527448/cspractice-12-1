@@ -109,7 +109,7 @@
       <span>正常流程 <b>{{ result.baseline.operations|length }}</b> 步</span>
     </div>
     <table>
-      <thead><tr><th class="num" style="width:64px">编号</th><th>用例</th><th>类别</th><th style="width:74px">结果</th><th>说明</th></tr></thead>
+      <thead><tr><th class="num" style="width:64px">编号</th><th>用例</th><th>类别</th><th style="width:74px">结果</th><th>判定依据（可复核）</th></tr></thead>
       <tbody>
       {% for o in result.outcomes %}
         <tr>
@@ -121,7 +121,19 @@
             {% elif o.success %}<span class="tag low">得手</span>
             {% else %}<span class="tag s">被拒</span>{% endif %}
           </td>
-          <td class="small">{{ o.detail }}</td>
+          <td class="small">
+            {{ o.detail }}
+            {% if o.tx or o.rx %}
+            <details style="margin-top:4px">
+              <summary class="muted" style="cursor:pointer">查看请求/响应报文</summary>
+              <div style="margin-top:6px;font:11px ui-monospace,Consolas,monospace;line-height:1.7">
+                <div><span style="color:#64748b">请求</span> <span style="color:#0f172a">{{ o.tx or '（无）' }}</span></div>
+                <div><span style="color:#64748b">响应</span> <span style="color:#b91c1c">{{ o.rx or '（无响应）' }}</span></div>
+                <div class="muted" style="margin-top:4px">判定：{{ '攻击被执行' if o.success else '设备拒绝执行' }}；协议 {{ result.protocol }}</div>
+              </div>
+            </details>
+            {% endif %}
+          </td>
         </tr>
       {% endfor %}
       </tbody>
@@ -567,8 +579,17 @@
   packetTag.style.display = 'none';
   labelLayer.appendChild(packetTag);
 
+  // 防护盾：攻击被拒绝时在 PLC 前亮起
+  var shieldMat = new THREE.MeshBasicMaterial({
+    color: 0x22d3ee, transparent: true, opacity: 0.0, side: THREE.DoubleSide
+  });
+  var shield = new THREE.Mesh(new THREE.CircleGeometry(0.62, 6), shieldMat);
+  shield.position.set(3.35, 0.86, 1.55);
+  shield.visible = false;
+  scene.add(shield);
+
   // 攻击链路状态
-  var chainState = { active: false, t: 0, from: 0, to: 0, cabinetFlash: 0 };
+  var chainState = { active: false, t: 0, from: 0, to: 0, cabinetFlash: 0, bounceFrom: 0, blocked: false };
   // 慢放倍数：?slow=4 让报文飞行与阶段切换放慢，便于现场讲解
   var SLOW = Math.max(1, Math.min(10,
     Number((location.search.match(/[&?]slow=([\d.]+)/) || [])[1]) || 1));
@@ -732,9 +753,12 @@
     stageTimers = [];
   }
 
-  function renderChain(id) {
+  function renderChain(id, overrides) {
     var c = CHAINS[id] || {};
-    var ch = c.chain || {};
+    var ch = {};
+    var base = c.chain || {};
+    for (var k in base) ch[k] = base[k];
+    if (overrides) { for (var k2 in overrides) ch[k2] = overrides[k2]; }
     chainTitle.textContent = id + ' ' + (c.name || '');
     chainSteps.innerHTML = STAGES.map(function (k, idx) {
       return '<div class="cstep" data-k="' + k + '" style="padding:5px 7px;margin-bottom:5px;'
@@ -818,8 +842,28 @@
           return;
         }
 
-        renderChain(attackId);
-        statusEl.textContent = '执行：' + d.attack_name + '（' + d.attack_kind + '）';
+        // 按真实测评结论选择分支：得手 / 被拒 / 不适用
+        var blocked = (d.success === false) && !d.skipped;
+        var overrides = null;
+        if (d.skipped) {
+          overrides = {
+            reaction: '该协议语义下此攻击不成立：' + d.detail,
+            process: '工艺变量无需观测（用例不适用）',
+            business: '不构成影响，不计入成功率'
+          };
+        } else if (blocked) {
+          overrides = {
+            reaction: d.detail,
+            process: '工艺变量未发生改变（液位保持 ' + frames[0].level.toFixed(1) + '%，未触发告警）',
+            business: '未造成影响：该防护点在本次攻击中生效'
+          };
+        }
+        renderChain(attackId, overrides);
+        chainState.blocked = blocked;
+        shield.visible = blocked || d.skipped;
+
+        statusEl.textContent = (d.skipped ? '不适用：' : (blocked ? '防御生效：' : '执行：'))
+          + d.attack_name + '（' + d.attack_kind + '）';
         applyState(frames[0]);
 
         // ① 协议缺陷：认证检查这一环是空的
@@ -830,17 +874,34 @@
           stageTimers.push(setTimeout(function () { setStage('action'); startPacket(); }, 240 * SLOW));
         }, 950 * SLOW));
 
-        // ④ 设备反应：报文抵达 PLC，无鉴权直接执行
+        // ④ 设备反应
         stageTimers.push(setTimeout(function () {
-          packet.visible = false;
           packetTag.style.display = 'none';
-          chainState.cabinetFlash = 1;
+          if (blocked) {
+            // 被拦截：盾牌亮起，报文反弹
+            shieldMat.opacity = 0.55;
+            packetTag.textContent = '被拒绝';
+            chainState.bounceFrom = performance.now();
+            chainState.cabinetFlash = 0;
+          } else {
+            packet.visible = false;
+            chainState.cabinetFlash = 1;
+          }
           setStage('reaction');
-          // ⑤ 工艺后果：开始回放工艺帧
           stageTimers.push(setTimeout(function () {
             setStage('process');
-            startFrames(frames, d, attackId);
-          }, 760 * SLOW));
+            if (blocked || d.skipped) {
+              // 被拦截/不适用：工艺不应变化，保持攻击前那一帧
+              applyState(frames[0]);
+              stageTimers.push(setTimeout(function () {
+                setStage('business');
+                statusEl.textContent = (d.skipped ? '不适用：' : '防御生效：')
+                  + d.detail + '｜工艺未受影响';
+              }, 1300 * SLOW));
+            } else {
+              startFrames(frames, d, attackId);
+            }
+          }, 900 * SLOW));
         }, (950 + 240 + 1500) * SLOW + 60));
       })
       .catch(function (e) { statusEl.textContent = '执行失败：' + e.message; });
@@ -879,7 +940,17 @@
     waterMat.emissiveIntensity = 0.45 + Math.sin(performance.now() / 900) * 0.1;
     // 攻击链路动画：报文飞行、空门呼吸、PLC 被写入时闪红
     if (chainState.active) {
-      if (packet.visible && chainState.from) {
+      if (chainState.bounceFrom) {
+        var bt = (performance.now() - chainState.bounceFrom) / 520;
+        if (bt >= 1) {
+          chainState.bounceFrom = 0;
+          packet.visible = false;
+        } else {
+          packet.visible = true;
+          packet.position.copy(atkCurve.getPoint(1 - bt * 0.55));
+          packet.position.y += bt * 0.7;
+        }
+      } else if (packet.visible && chainState.from) {
         var pr = Math.min(1, (performance.now() - chainState.from) / (1500 * SLOW));
         chainState.t = pr;
         packet.position.copy(atkCurve.getPoint(pr));
@@ -888,6 +959,10 @@
         packetTag.style.top = ((-pv.y * 0.5 + 0.5) * host.clientHeight) + 'px';
         packetTag.style.display = pr < 1 ? 'block' : 'none';
         packet.rotation.x += 0.12; packet.rotation.y += 0.16;
+      }
+      if (shield.visible) {
+        shieldMat.opacity = Math.max(0, shieldMat.opacity - 0.0016);
+        shield.rotation.z += 0.01;
       }
       if (gate.visible) {
         var gt = performance.now();

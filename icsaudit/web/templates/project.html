@@ -21,6 +21,58 @@
 </div>
 
 <div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap">
+    <div>
+      <h2 style="margin:0 0 4px">最近一次测评 · 横向对比</h2>
+      <div class="muted small">按项目归纳；每个协议可单独导出报告，便于分发给不同负责人</div>
+    </div>
+    {% if latest_aid %}
+    <div class="muted small">测评 {{ latest_aid }}</div>
+    {% endif %}
+  </div>
+
+  {% if protocols %}
+  <table style="margin-top:12px">
+    <thead>
+      <tr>
+        <th class="num" style="width:56px">排名</th>
+        <th>协议</th>
+        <th class="num">总分</th>
+        <th class="num">认证</th><th class="num">加密</th>
+        <th class="num">完整性</th><th class="num">可审计</th>
+        <th class="num">帧数</th>
+        <th>单协议导出</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for r in protocols %}
+      <tr>
+        <td class="num">{{ r.rank }}</td>
+        <td>{{ r.name }}</td>
+        <td class="num"><strong>{{ '%.2f'|format(r.total) if r.total is not none else '—' }}</strong></td>
+        {% for d in ['A','E','I','L'] %}
+        <td class="num">{{ '%.1f'|format(r.dims[d]) if r.dims and d in r.dims and r.dims[d] is not none else '—' }}</td>
+        {% endfor %}
+        <td class="num">{{ r.frames if r.frames is not none else '—' }}</td>
+        <td class="small">
+          <a href="/api/v1/assessments/{{ latest_aid }}/protocol/{{ r.key }}/export?fmt=html"
+             target="_blank">HTML</a> ·
+          <a href="/api/v1/assessments/{{ latest_aid }}/protocol/{{ r.key }}/export?fmt=json">JSON</a>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small" style="margin-top:10px">
+    横向对比报告见每次测评的完整报告页；此处按协议拆分，单协议报告只含该协议的四维、12 项细则与本次排名，
+    不包含其他协议的对比细节。
+  </p>
+  {% else %}
+  <p class="muted small">该项目还没有测评记录。</p>
+  {% endif %}
+</div>
+
+<div class="card">
   <h2>测评历史</h2>
   {% if history %}
   <table>
