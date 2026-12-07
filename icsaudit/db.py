@@ -120,6 +120,16 @@ def list_projects() -> list[dict]:
 # ----------------------------------------------------------------------- 测评记录
 
 
+def _num(x, n: int = 2):
+    """安全取整。
+
+    协议能被识别但没有任何可评项时 total 为 None，
+    直接 round(None) 会让整个测评落库失败——外部样本里
+    BACnet/EtherNet/IP 这类"认得出但缺能力基线"的协议正好走到这条路径。
+    """
+    return round(x, n) if isinstance(x, (int, float)) else None
+
+
 def _compact(cmp) -> dict:
     return {
         "generated_at": cmp.generated_at,
@@ -127,16 +137,16 @@ def _compact(cmp) -> dict:
         "protocols": {
             k: {
                 "name": r.display_name,
-                "total": round(r.total, 2),
-                "spec_total": round(r.spec_total, 2),
-                "confidence": round(r.confidence, 2),
+                "total": _num(r.total),
+                "spec_total": _num(r.spec_total),
+                "confidence": _num(r.confidence),
                 "frames": r.frames_total,
-                "dims": {d.id: round(d.score, 1) for d in r.dimensions},
+                "dims": {d.id: _num(d.score, 1) for d in r.dimensions},
                 "items": {i.id: i.score for i in r.all_items()},
             }
             for k, r in cmp.reports.items()
         },
-        "ranking": [{"key": k, "total": round(t, 2)} for k, t in cmp.ranking],
+        "ranking": [{"key": k, "total": _num(t)} for k, t in cmp.ranking],
     }
 
 

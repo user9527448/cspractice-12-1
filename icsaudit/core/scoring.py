@@ -218,8 +218,13 @@ def robustness(
     pct: float = 0.20,
     seed: int = 20261209,
 ) -> dict:
-    """权重 ±pct 扰动下的排名稳定性。"""
-    keys = list(dim_scores)
+    """权重 ±pct 扰动下的排名稳定性。
+
+    只纳入四维都有分的协议：能被识别但缺能力基线的协议（如 BACnet、EtherNet/IP）
+    维度分是 None，参与扰动会直接算崩，也会把"没分"混进"低分"。
+    """
+    keys = [k for k, dims in dim_scores.items()
+            if dims and all(isinstance(v, (int, float)) for v in dims.values())]
     if len(keys) < 2:
         return {
             "runs": runs,
