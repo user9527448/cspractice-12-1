@@ -91,7 +91,7 @@ docker compose ps            # 观察 STATUS 变为 healthy
 
 ```bash
 curl http://127.0.0.1:1793/api/v1/health
-# {"status":"ok","version":"1.0.0","python":"3.12.x","protocols":["modbus","s7comm","iec104"]}
+# {"status":"ok","version":"1.1.0","python":"3.12.x","protocols":["modbus","s7comm","iec104"]}
 ```
 
 浏览器打开 `http://127.0.0.1:1793`，点「载入内置三协议样本」，应直接看到排名表与雷达图。
@@ -107,13 +107,17 @@ docker rmi icsaudit:1.0.0    # 删除镜像
 
 ## 4. 页面与接口
 
-### 4.1 三个入口
+### 4.1 页面入口
 
 | 路径 | 作用 |
 |---|---|
 | `/` | **快速评测**：拖入 pcap/pcapng/csv/hex，或一键载入内置样本，直接出排名 |
+| `/chain` | **攻击链路**：16 条用例的六段因果链 + ATT&CK for ICS 覆盖度 |
+| `/range3d` | **场景靶场**：三维工艺演示（`?auto=ATK-01` 直接播放）+ 三协议攻击矩阵（`?matrix=<proto>`） |
+| `/projects` | 项目历史与基线对比 |
 | `/frame` | **单帧速判**：粘贴一帧十六进制报文，识别协议 + 解析字段 |
 | `/system` | 系统信息：版本、Python 版本、权重与 CR、12 项全表、已知局限 |
+| `/docs` | 交互式接口文档（Swagger UI） |
 
 报告页 `/report/{id}` 支持导出 **HTML / JSON / XLSX**，HTML 为自包含单文件（含图表，断网可看）。
 
@@ -127,8 +131,10 @@ docker rmi icsaudit:1.0.0    # 删除镜像
 | POST | `/api/v1/frame/parse` | 单帧解析，body: `{"hex": "68 04 07 ..."}` |
 | GET | `/api/v1/reports/{id}` | 取已生成报告的 JSON |
 | GET | `/api/v1/reports/{id}/export?fmt=json\|html\|xlsx` | 导出 |
+| GET | `/api/v1/reports/{id}/archive` | 下载档案包（zip，可复现） |
+| GET | `/api/v1/range/timeline?protocol=&attack=` | 靶场时间线（正常流程 + 攻击后帧） |
 
-交互式文档：`http://127.0.0.1:1793/docs`。
+交互式文档：`http://127.0.0.1:1793/docs`；完整参数与错误码见 [docs/api.md](docs/api.md)。
 
 ### 4.3 错误码
 
@@ -137,6 +143,9 @@ docker rmi icsaudit:1.0.0    # 删除镜像
 | 400 | 未选择文件、上传超限（默认 50 MB）、`fmt` 取值非法、`hex` 字段缺失 | `{"detail": "..."}` |
 | 404 | 报告号不存在或已被淘汰（内存只保留最近 20 份） | `{"detail": "报告 xxx 不存在或已过期"}` |
 | 422 | 样本无法解析、十六进制内容非法 | `{"detail": "解析失败：..."}` |
+| 405 | 对只读路由发了 POST（跟随 303 时常见） | `{"detail": "Method Not Allowed"}` |
+| 413 | 上传文件超过 `MAX_UPLOAD_MB` | `{"detail": "..."}` |
+| 415 | 上传了非 pcap/pcapng/csv/hex 的文件 | `{"detail": "..."}` |
 | 500 | 未预期异常 | FastAPI 默认体 |
 
 页面表单遇到 400/422 不会白屏，会带着可读错误信息回到上传页。
@@ -277,3 +286,36 @@ docker compose up -d
 
 **Q：能分析真实抓包吗？**
 可以，支持任意 pcap/pcapng。但注意第 9 节第 1 条局限：本项目的验证样本是合成的。
+
+---
+
+## 11. 文档索引
+
+| 文档 | 内容 |
+|---|---|
+| [docs/user-manual.md](docs/user-manual.md) | 用户手册（安装、界面、四个典型任务、FAQ），含 6 张界面图 |
+| [docs/design.md](docs/design.md) | 设计说明书（九项技术取舍与代价） |
+| [docs/module-design.md](docs/module-design.md) | 模块职责、依赖方向、需求对应 |
+| [docs/api.md](docs/api.md) | 接口与错误码全表 |
+| [docs/deploy-ubuntu.md](docs/deploy-ubuntu.md) | Ubuntu 22.04 部署与十项验收清单 |
+| [docs/benchmark.md](docs/benchmark.md) | 延迟/吞吐/内存基准 |
+| [docs/secret-scan.md](docs/secret-scan.md) | 配置与密钥扫描记录（P2） |
+| [docs/team/ledger.md](docs/team/ledger.md) | 模型使用台账 |
+| [docs/team/errors.md](docs/team/errors.md) | 人工纠错报告（12 例） |
+| [docs/team/decisions.md](docs/team/decisions.md) | 选型对比 |
+| [docs/backlog.md](docs/backlog.md) | 未完成工作、责任人与排期 |
+| [docs/课程设计报告.docx](docs/课程设计报告.docx) | 课程设计报告（49 页） |
+| [docs/用户手册.docx](docs/用户手册.docx) | 用户手册 Word 版 |
+
+## 12. 打包提交物
+
+任务书要求提交两个文件：设计报告（word）+ 其余材料的 zip。
+
+```bash
+python scripts/package.py --sid <学号> --name <姓名>
+# 可选：把演示视频一并打进去
+python scripts/package.py --sid <学号> --name <姓名> --with-video dist/演示.mp4
+```
+
+输出 `dist/<学号><姓名> 工控协议安全性测评指标体系与多协议对比.zip`，
+内含源码、测试、数据、样本、脚本、全部文档与用户手册 Word 版；课程设计报告 docx 单独提交。

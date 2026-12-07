@@ -326,11 +326,41 @@ def build(out: Path) -> Path:
     return out
 
 
+def build_single(src: Path, out: Path, title: str = "") -> Path:
+    """把单份 Markdown（如用户手册）转成 Word，保留页眉页脚与图片。"""
+    doc = Document()
+    style = doc.styles["Normal"]
+    style.font.name = "宋体"
+    style.font.size = Pt(12)
+    style._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
+    _setup_section(doc.sections[0])
+
+    if title:
+        p = doc.add_paragraph()
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        _set_cn_font(p.add_run(title), "黑体", 20, True)
+        doc.add_paragraph()
+
+    _render_markdown(doc, src.read_text(encoding="utf-8"))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    doc.save(out)
+    print(f"已生成：{out}")
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "docs" / "课程设计报告.docx"))
+    ap.add_argument("--single", help="只转换一份 Markdown（如 docs/user-manual.md）")
+    ap.add_argument("--title", default="", help="与 --single 搭配的文档标题")
     args = ap.parse_args()
-    build(Path(args.out))
+    if args.single:
+        src = Path(args.single)
+        if not src.is_absolute():
+            src = ROOT / args.single
+        build_single(src, Path(args.out), args.title)
+    else:
+        build(Path(args.out))
     return 0
 
 
