@@ -245,7 +245,13 @@ def score_items(proto: str, features: dict, has_sample: bool) -> list[ItemResult
         n_ev = 0
         note = ""
 
-        skip_inferred = bool(features.get("inferred")) and iid not in STRUCTURAL_ONLY
+        # 有规范基线时，只允许结构推断支撑"与语义无关"的项，避免用弱推断覆盖强结论；
+        # 没有基线时，结构推断是唯一证据——此时再跳过，就等于对整类协议拒评。
+        skip_inferred = (
+            bool(features.get("inferred"))
+            and iid not in STRUCTURAL_ONLY
+            and s_spec is not None
+        )
 
         if observable and has_sample and not skip_inferred:
             rule = RULES.get(item.get("rule", ""))
@@ -267,12 +273,16 @@ def score_items(proto: str, features: dict, has_sample: bool) -> list[ItemResult
             evidence = [rationale] if rationale else ["无样本，按规范基线"]
 
         if observed is not None:
-            score, basis, conf = observed, "sample", _conf(n_ev)
+            if features.get("inferred") and s_spec is None:
+                score, basis, conf = observed, "inferred", min(0.6, _conf(n_ev))
+                evidence = [*evidence, "结构推断：该协议尚未录入能力基线，本项由报文结构判得，建议补基线确认"]
+            else:
+                score, basis, conf = observed, "sample", _conf(n_ev)
         elif s_spec is not None:
             score, basis, conf = s_spec, "spec", 1.0
         else:
             score, basis, conf = None, "unknown", 0.0
-            evidence = ["该协议缺少能力画像，本项无法评估"]
+            evidence = ["该协议缺少能力基线，且样本结构不足以推断本项"]
 
         if note:
             evidence = [*evidence, note]

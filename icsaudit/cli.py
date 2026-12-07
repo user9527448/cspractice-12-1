@@ -166,6 +166,67 @@ def cmd_probe(args) -> int:
     return 0
 
 
+def cmd_profile(args) -> int:
+    """无基线协议：先从样本生成一份可填的能力基线脚手架。
+
+    产品含义：任何协议都能进入测评流程。工具先把"从报文里能判出来的"给你，
+    剩下的 12 项按模板填分即可，不需要改代码，也不需要等工具升级。
+    """
+    import yaml as _yaml
+
+    from .core import analyze as _analyze
+
+    try:
+        cmp = _analyze.analyze_paths([args.pcap])
+    except Exception as exc:  # noqa: BLE001
+        print(f"[错误] 读取样本失败：{exc}", file=sys.stderr)
+        return 2
+    if not cmp.ranking:
+        print("[错误] 样本里没有可识别的协议", file=sys.stderr)
+        return 2
+
+    key, total = cmp.ranking[0]
+    rep = cmp.reports[key]
+    pid = args.id or key
+    name = args.name or rep.display_name
+
+    observed, missing = {}, []
+    for item in rep.all_items():
+        if item.score is not None:
+            observed[item.id] = item.score
+        else:
+            missing.append(item.id)
+
+    doc = {
+        pid: {
+            "name": name,
+            "source": "待填：规范名称与版本（如 GB/T xxxx / IEC xxxxx）",
+            "note": f"由 {args.pcap} 自动生成脚手架；observed 为结构推断结果，仅作填写参考",
+            "items": {
+                iid: {
+                    "score": None,
+                    "rationale": "待补：依据规范说明本项判据",
+                    "verify": True,
+                }
+                for iid in missing
+            },
+            "observed": observed,
+        }
+    }
+    text = _yaml.safe_dump(doc, allow_unicode=True, sort_keys=False)
+    if args.write:
+        out = __import__("pathlib").Path(args.write)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8")
+        print(f"已写入 {out}")
+        print(f"  已推断 {len(observed)} 项：{', '.join(observed)}")
+        print(f"  待补 {len(missing)} 项：{', '.join(missing)}")
+        print("填完后把 items 合并进 data/spec_kb.yaml，重新评测即可满覆盖。")
+    else:
+        print(text)
+    return 0
+
+
 def cmd_assess(args) -> int:
     """完整测评：出分数 + 出档案包（可复核、可留档）。"""
     from pathlib import Path as _P
@@ -360,6 +421,13 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("--dry-run", action="store_true", help="只打印将要发送的 PDU")
     pr.add_argument("--json", action="store_true")
     pr.set_defaults(func=cmd_probe)
+
+    pf = sub.add_parser("profile", help="为无基线协议生成能力基线脚手架")
+    pf.add_argument("pcap")
+    pf.add_argument("--id", default="", help="协议 id，默认取识别结果")
+    pf.add_argument("--name", default="", help="协议显示名")
+    pf.add_argument("--write", default="", help="写入文件路径（不给则打印到终端）")
+    pf.set_defaults(func=cmd_profile)
 
     asr = sub.add_parser("assess", help="完整测评并生成档案包")
     asr.add_argument("paths", nargs="+")
