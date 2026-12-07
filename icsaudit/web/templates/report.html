@@ -57,10 +57,10 @@
         <span class="pc-rank">{{ loop.index }}</span>
         <span class="pc-name">{{ p.name }}</span>
       </div>
-      <div class="pc-total">{{ p.total }}<small>分</small></div>
+      {% if p.insufficient %}<div class="pc-total" style="font-size:22px">证据不足<small> 覆盖 {{ p.known }}/12</small></div>{% else %}<div class="pc-total">{{ p.total }}<small>分</small></div>{% endif %}
       <div class="pc-tag">{{ p.tagline }}</div>
       {% if p.partial %}
-      <div class="pc-tag" style="color:#fcd34d">指标覆盖 {{ p.known }}/12，总分不可与全覆盖协议直接比较</div>
+      <div class="pc-tag" style="color:#fcd34d">{% if p.insufficient %}该协议缺能力基线，仅 {{ p.known }} 项可推断，不给总分；补基线或做主动探测后可评{% else %}指标覆盖 {{ p.known }}/12，总分不可与全覆盖协议直接比较{% endif %}</div>
       {% endif %}
       {% for d in ['A', 'E', 'I', 'L'] %}
       <div class="pc-dim">

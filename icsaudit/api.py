@@ -114,8 +114,18 @@ def build_view(cmp: Comparison) -> dict:
     雷达图、条形图、最强维统计等所有下游，逐处补空值判断不可维护。
     """
     reports = [cmp.reports[k] for k, _ in cmp.ranking]
-    unassessable = [r.display_name for r in reports if r.total is None]
-    reports = [r for r in reports if r.total is not None]
+    # 覆盖率不足一半的协议：证据只支撑少数几项，给总分是假精确，
+    # 且不同协议会得出雷同分数（结构推断的可辨识度本来就低）。
+    # 这类协议不参与排名，单列"证据不足"，并说明缺什么。
+    # 覆盖率不足一半的协议：证据只支撑少数几项，给精确总分是假精确，
+    # 但也不能把它们踢出排名——只剩它们时会导致空排名、页面崩。
+    # 处理方式是保留条目并打标记，页面显示"证据不足"而不是一个精确数字。
+    unassessable = [
+        {"name": r.display_name, "known": r.known_items,
+         "coverage": round(r.coverage, 3), "frames": r.frames_total}
+        for r in reports
+        if r.total is None or r.coverage < 0.5
+    ]
 
     ranking = []
     for rank, (key, total) in enumerate(cmp.ranking, 1):
@@ -138,6 +148,8 @@ def build_view(cmp: Comparison) -> dict:
                 "conf": _r(r.confidence, 2),
                 "frames": r.frames_total,
                 "decode": _r(r.decode_rate, 3),
+                "coverage": _r(r.coverage, 3),
+                "insufficient": (r.coverage or 0) < 0.5,
             }
         )
 
@@ -166,6 +178,8 @@ def build_view(cmp: Comparison) -> dict:
                 "conf": _r(r.confidence, 2),
                 "frames": r.frames_total,
                 "decode": _r(r.decode_rate, 3),
+                "coverage": _r(r.coverage, 3),
+                "insufficient": (r.coverage or 0) < 0.5,
                 "notes": r.notes,
                 "dims": dims,
                 "advice": advice,

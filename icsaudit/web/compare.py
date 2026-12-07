@@ -89,6 +89,7 @@ def build(cmp) -> dict:
                 "color": PROTOCOL_COLORS.get(k, "#334155"),
                 "total": round(r.total, 2),
                 "coverage": round(r.coverage, 3),
+                "insufficient": (r.coverage or 0) < 0.5,
                 "known": r.known_items,
                 "partial": r.coverage < 0.999,
                 "dims": dims,
@@ -177,7 +178,10 @@ def _hero(protocols: list[dict], groups: list[dict], items: list[dict]) -> dict:
     ranked = sorted((g for g in groups if g["delta"] > TIE_EPS), key=lambda g: -g["delta"])
     flat = [g["name"] for g in groups if g["flat"]]
 
-    if gaps:
+    if winner.get("insufficient"):
+        sentence = (f"{winner['name']} 证据不足（仅 {winner['known']}/12 项可推断），"
+                    "本次不给总分与排名——缺的是能力基线，不是协议本身的问题。")
+    elif gaps:
         lead = "、".join(f"{g['name']} {g['gap']:.1f} 分" for g in gaps)
         sentence = f"{winner['name']} 总分最高（{winner['total']:.1f} 分），领先 {lead}。"
     else:
@@ -188,7 +192,9 @@ def _hero(protocols: list[dict], groups: list[dict], items: list[dict]) -> dict:
         sentence += f"但{'、'.join(flat)}维度上，{num}同为 0 分，这一维不构成区分度。"
 
     margin = ""
-    if len(protocols) >= 2:
+    if (len(protocols) >= 2
+            and protocols[0].get("total") is not None
+            and protocols[1].get("total") is not None):
         m = protocols[0]["total"] - protocols[1]["total"]
         if m < 3.0:
             margin = f"第一名与第二名只差 {m:.1f} 分，排名对权重敏感，不宜过度解读。"

@@ -95,8 +95,8 @@ protocols:
       - {op: equals, offset: 0, value: "00", weight: 0.3, note: "封装头保留字节 0x00"}
       - {op: in_range, offset: 1, low: 4, high: 112, weight: 0.4,
          note: "封装命令：ListIdentity 0x63 / RegisterSession 0x65 / SendRRData 0x6F"}
-      - {op: length_match, offset: 2, size: 2, endian: little, adjust: 0, tol: 0,
-         weight: 0.3, note: "封装长度字段自洽"}
+      - {op: length_match, offset: 2, size: 2, endian: little, adjust: 24, tol: 0,
+         weight: 0.6, note: "封装长度字段自洽（长度不含 24 字节头）"}
 
   - id: hartip
     name: HART-IP
@@ -106,8 +106,10 @@ protocols:
     parser: ""
     min_bytes: 8
     signature:
-      - {op: equals, offset: 0, value: "01", weight: 0.4, note: "HART-IP 版本 1"}
-      - {op: in_range, offset: 1, low: 0, high: 2, weight: 0.3, note: "消息类型 0..2"}
+      - {op: equals, offset: 0, value: "01", weight: 0.3, note: "HART-IP 版本 1"}
+      - {op: in_range, offset: 1, low: 0, high: 2, weight: 0.2, note: "消息类型 0..2"}
+      - {op: length_match, offset: 8, size: 2, endian: big, adjust: 10, tol: 0,
+         weight: 0.5, note: "消息长度字段自洽（长度不含 10 字节头）"}
 
   - id: fins
     name: FINS (Omron)
